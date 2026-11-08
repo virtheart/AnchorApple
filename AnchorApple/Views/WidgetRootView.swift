@@ -48,7 +48,8 @@ struct WidgetRootView: View {
         let minutes = Int(t.duration / 60)
         let base = bridge.isEditing
             ? DMDesign.pillWidthEditing + (minutes >= 10 ? 10 : 0)
-            : DMDesign.pillWidthRunning
+            // 显示完整标题时胶囊要留出文字宽度，否则标题会被 ||| 挤没
+            : (settings.displayFullText ? DMDesign.pillWidthEditing : DMDesign.pillWidthRunning)
         let extra = stretchDx.map { DMDesign.stretchWidthFactor * $0 } ?? 0
         return (base + extra) * pillFactor
     }
@@ -56,6 +57,13 @@ struct WidgetRootView: View {
         guard let dx = stretchDx else { return 0 }
         return min(DMDesign.stretchMaxPinch, dx / DMDesign.stretchPinchDivisor)
     }
+    /// 胶囊出现进度（过冲 >1 裁掉，免得宽度过冲和缩放过冲叠成 1.15 倍）。
+    /// 收起时用 pillFactor 的三次衰减，让它跟胶囊收缩同步变回去。
+    private var appearProgress: CGFloat { min(1, max(0, pillFactor)) }
+    /// 对标 onboarding 视频 f26→f28：右侧胶囊刚出现时是「又矮又窄」的小玻璃条，
+    /// 宽高一起长大，不是只把宽度从 0 横向拉开。叠加在原有宽度展开曲线上，
+    /// 形成「横向展开 + 整体从小到大 + 内容淡入」的组合。
+    private var pillScale: CGFloat { 0.62 + 0.38 * appearProgress }
 
     var body: some View {
         ZStack(alignment: .center) {
@@ -83,27 +91,32 @@ struct WidgetRootView: View {
                               timer: t,
                               width: pillWidth,
                               pinch: pinch,
+                              appearProgress: appearProgress,
                               stretchMinutes: $stretchMinutes,
                               stretchDx: $stretchDx) {
                         bridge.controller?.focus()
                     }
+                    // 整体从小到大，与宽度展开 + 内容延迟淡入组成一套组合动画
+                    .scaleEffect(pillScale, anchor: .center)
                     .opacity(Double(min(1, pillFactor * 3)))
                     // 胶囊前方的间距才随展开进度增长（展开动画需要它从 0 长出来）
                     .padding(.leading, DMDesign.elementGap * pillFactor)
+                }
+
+                // 「显示完整文本」：没有草稿胶囊时，右侧直接是一条只读信息胶囊
+                // （标题 + N min 块），对标截图；不再是挂在胶囊下方的一行小字。
+                // timers.nextTimer 取 fireDate 最小的那条 —— 多个任务/提醒时
+                // 永远展示「马上就到」的那一个。
+                if pillTimer == nil, settings.displayFullText, let t = timers.nextTimer {
+                    FullTextPill(timer: t)
+                        .padding(.leading, DMDesign.elementGap)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                        .animation(DMDesign.expandAnimation, value: settings.displayFullText)
                 }
             }
             .overlay(alignment: .top) {
                 if let minutes = stretchMinutes {
                     StretchRing(minutes: minutes).offset(y: -30)
-                }
-            }
-            .overlay(alignment: .bottom) {
-                if settings.displayFullText, let t = pillTimer, !t.title.isEmpty {
-                    Text("\(t.title) · \(TimerReminder.mmss(t.remaining(at: timers.now)))")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .offset(y: 18)
-                        .fixedSize()
                 }
             }
         }

@@ -16,7 +16,11 @@ final class TimerManager: ObservableObject {
     @Published var submitted: Set<UUID> = []
 
     var draft: TimerReminder? { active.first { !submitted.contains($0.id) } }
-    var rings: [TimerReminder] { active.filter { submitted.contains($0.id) } }
+    /// 最近到期优先：圆环不再按创建顺序，而是按 fireDate 升序，
+    /// 「马上就到」的那条排第一位（最靠近按钮）。
+    var rings: [TimerReminder] {
+        active.filter { submitted.contains($0.id) }.sorted { $0.fireDate < $1.fireDate }
+    }
 
     private var ticker: Timer?
     private let settings = AppSettings.shared
@@ -38,10 +42,15 @@ final class TimerManager: ObservableObject {
 
     private init() {
         load()
-        // 设置页改了 Sounds 开关 / 换选音效时，立即同步循环
+        // @Published 是在 willSet 阶段把「新值」发给订阅者的，此刻属性本身
+        // 仍是旧值（实测：sink 收到 false，读 settings.playFocusSound 却是 true）。
+        // 因此必须直接用订阅收到的新值，绝不能回读 settings —— 否则开关会
+        // 滞后一拍：关掉 Sounds 还在滴答、再点开反而停了。
         settings.$playFocusSound.combineLatest(settings.$soundIndex)
             .dropFirst()
-            .sink { [weak self] _, _ in self?.syncFocusLoop() }
+            .sink { [weak self] enabled, index in
+                self?.syncFocusLoop(soundsEnabled: enabled, soundIndex: index)
+            }
             .store(in: &cancellables)
     }
 
@@ -63,15 +72,27 @@ final class TimerManager: ObservableObject {
         SoundManager.shared.stopFocusLoop()
     }
 
-    /// 专注音效（对标 "Sounds (only for Tasks)"）：有正在运行的 Task 就循环播放
-    /// 所选音效，暂停 / 完成 / 删除 / 切回 Reminder 都会停。
+    /// 专注音效（对标 "Sounds (only for Tasks)"）：只有「已提交、正在计时的 Task」
+    /// 才循环播放所选音效，暂停 / 完成 / 删除 / 切回 Reminder 都会停。
     /// 所有变更路径都走 persist()，在这里兜底同步最省心。
-    private func syncFocusLoop() {
-        let shouldPlay = settings.playFocusSound &&
-            active.contains { $0.state == .running && $0.mode == .task }
+    ///
+    /// 关键：点「+」建出来的胶囊草稿 state 也是 .running，但它还在编辑中、
+    /// 倒计时并未真正开始。若把它算进来，用户在胶囊上把图标切到 Task 就会
+    /// 立刻启动无限循环音效（表现为「一点 Task 就一直响」）。只有 submit()
+    /// 把它放进 submitted 之后才算「计时进行中」。
+    /// - Parameters:
+    ///   - soundsEnabled / soundIndex: Combine 订阅直接给的新值；
+    ///     persist() 等常规路径不传，才回读 settings（那时属性已写入，是准确值）。
+    private func syncFocusLoop(soundsEnabled: Bool? = nil, soundIndex: Int? = nil) {
+        let enabled = soundsEnabled ?? settings.playFocusSound
+        let index = soundIndex ?? settings.soundIndex
+        let hasRunningTask = active.contains {
+            $0.state == .running && $0.mode == .task && submitted.contains($0.id)
+        }
+        let shouldPlay = enabled && hasRunningTask
         if shouldPlay {
             SoundManager.shared.startFocusLoop(
-                asset: FocusSound(rawValue: settings.soundIndex)?.asset ?? .focus)
+                asset: FocusSound(rawValue: index)?.asset ?? .focus)
         } else {
             SoundManager.shared.stopFocusLoop()
         }
@@ -123,11 +144,11 @@ final class TimerManager: ObservableObject {
         active.append(timer)
         lastMessage = nil
         persist()
-        // 对标从 mouseUp 到动画启动仅 ~47ms；音效解码 / 通知授权放到下个 runloop，
-        // 避免同步 AVAudioPlayer 初始化把展开动画首帧堵到 150ms。
+        // 对标从 mouseUp 到动画启动仅 ~47ms；通知授权放到下个 runloop，
+        // 避免同步阻塞展开动画首帧。
+        // 用户第五轮纠错：点「+」创建草稿不发声，声音只出现在拉伸手势里。
         Task { @MainActor in
             NotificationService.shared.schedule(timer: timer, sound: settings.playNotificationSound)
-            if settings.playDragSound { SoundManager.shared.play(.drag) }
             if settings.hapticFeedback { HapticsService.tick() }
         }
         return true

@@ -6,10 +6,13 @@ import AppKit
 /// 拉伸时由外层传入 width / pinch，形状切成两端鼓、中间收窄的 RubberShape。
 struct GlassPill: View {
     @EnvironmentObject var timers: TimerManager
+    @EnvironmentObject var settings: AppSettings
     @ObservedObject var bridge: WidgetBridge
     let timer: TimerReminder
     let width: CGFloat
     let pinch: CGFloat
+    /// 胶囊出现进度 0~1：玻璃先出现，内部内容稍后才淡入并轻微放大到位
+    let appearProgress: CGFloat
     @Binding var stretchMinutes: Int?
     @Binding var stretchDx: CGFloat?
     var onEdit: () -> Void
@@ -49,6 +52,13 @@ struct GlassPill: View {
     }
     private var placeholder: String { timer.mode == .task ? "Task..." : "Reminder..." }
 
+    /// 对标视频 f26 是空的深色玻璃条、f28 才看清「1 min / |||」：
+    /// 内容比玻璃晚一拍出现，并跟着整体缩放一起长到原尺寸。
+    private var contentOpacity: CGFloat {
+        min(1, max(0, (appearProgress - 0.30) / 0.70))
+    }
+    private var contentScale: CGFloat { 0.90 + 0.10 * contentOpacity }
+
     var body: some View {
         HStack(spacing: 0) {
             timeBlock
@@ -65,7 +75,16 @@ struct GlassPill: View {
                 Spacer(minLength: 0)
                 submitButton
             } else {
-                if width >= DMDesign.stretchSubtitleMinWidth {
+                if settings.displayFullText, !timer.title.isEmpty {
+                    // 「在小组件中显示完整文本」：标题放进胶囊内部，
+                    // 取代原来的「· HH:MM」到期时刻，不再挂到胶囊下方。
+                    Text(timer.title)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.leading, 9)
+                } else if width >= DMDesign.stretchSubtitleMinWidth {
                     Text("· \(Self.timeFormatter.string(from: fireTime))")
                         .font(.system(size: 11, weight: .regular))
                         .foregroundStyle(.white.opacity(0.42))
@@ -76,6 +95,9 @@ struct GlassPill: View {
                 handle
             }
         }
+        // 只作用于胶囊内容；.background(glass) 在后面附加，玻璃本身始终可见
+        .opacity(contentOpacity)
+        .scaleEffect(contentScale)
         .padding(.horizontal, 6)
         .frame(width: max(0, width), height: DMDesign.pillHeight)
         // 非编辑态点胶囊空白处（不是手柄）进入编辑：对标点一下胶囊即出现
@@ -189,20 +211,16 @@ struct GlassPill: View {
         }
     }
 
-    /// 点图标：编辑态才切换 Reminder/Task，非编辑态先把编辑态打开（两种都先给一声滴）
+    /// 点图标：编辑态才切换 Reminder/Task，非编辑态先把编辑态打开。
+    /// 用户第五轮纠错：模式切换（以及非编辑态点图标进入编辑）都不播任何音效，
+    /// 只保留切模式时的触觉反馈；声音只属于拉伸手势。
     private func tapIcon() {
-        playTapSound()
         guard bridge.isEditing else {
             bridge.isEditing = true
             onEdit()
             return
         }
         toggleMode()
-    }
-
-    /// 对标 `_audioHapticExperiences`：点击音与触觉同属一个开关
-    private func playTapSound() {
-        if AppSettings.shared.playDragSound { SoundManager.shared.play(.drag) }
     }
 
     /// 点分钟数：进入手动输入（`_shouldFocusTimeField`），而非切换模式
@@ -267,11 +285,11 @@ struct GlassPill: View {
         .animation(.spring(response: 0.34, dampingFraction: 0.66), value: isTask)
     }
 
+    /// 模式切换全程静音：声音只属于 ||| 拉伸手势，这里只保留触觉反馈和光扫。
     private func toggleMode() {
         let next: TimerMode = timer.mode == .task ? .reminder : .task
         timers.setMode(id: timer.id, mode: next)
         if AppSettings.shared.hapticFeedback { HapticsService.tick() }
-        playTapSound()
         runSweep(forward: next == .task)
     }
 
@@ -360,7 +378,9 @@ struct GlassPill: View {
                     StretchCursor.reset()
                     bridge.isEditing = true
                     onEdit()
-                    if AppSettings.shared.playDragSound { SoundManager.shared.play(.drag) }
+                    // 对标 onCollapseSound：拉伸过程中每跨 1 分钟是 66ms 的短滴声，
+                    // 松手确认时换成 Pong.aiff（0.85s 的一声「确认音」），两者不混用。
+                    if AppSettings.shared.playDragSound { SoundManager.shared.play(.pong) }
                 }
         )
         // 只挪视觉位置：padding 加在手势之后，命中区仍是 18x24 的「|||」本身
@@ -422,5 +442,48 @@ struct StretchRing: View {
         }
         .frame(width: DMDesign.ringDiameter, height: DMDesign.ringDiameter)
         .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+    }
+}
+
+/// 设置页「Display full text in the widget」打开后、当前没有草稿胶囊时显示的
+/// 只读信息胶囊（对标截图：`+` / 白色圆环 / 「写新视频脚本   20 min」）。
+/// 与可编辑的 GlassPill 不同：没有输入框、没有 ||| 拉伸手柄、没有到期时刻，
+/// 只有完整标题 + 右侧「N min」圆角块；文字不再挂到胶囊下方。
+struct FullTextPill: View {
+    let timer: TimerReminder
+
+    private var minutes: Int { max(1, Int(timer.duration / 60)) }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(timer.title.isEmpty ? L("New Reminder") : timer.title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+            Spacer(minLength: 8)
+            Text(L("%lld min", minutes))
+                .font(.system(size: 11.5, weight: .regular))
+                .foregroundStyle(.white.opacity(0.68))
+                .fixedSize()
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(Capsule().fill(Color.white.opacity(0.10)))
+        }
+        .padding(.horizontal, 13)
+        .frame(width: 190, height: DMDesign.pillHeight)
+        .background(
+            VisualEffectBlur(material: .hudWindow,
+                             blendingMode: .behindWindow,
+                             tintAlpha: DMDesign.glassTintAlpha,
+                             overlayAlpha: DMDesign.glassOverlayAlpha,
+                             cornerRadius: DMDesign.pillHeight / 2)
+        )
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(DMDesign.pillStroke, lineWidth: 1))
+        .shadow(color: DMDesign.glassShadow,
+                radius: DMDesign.glassShadowRadius,
+                y: DMDesign.glassShadowY)
     }
 }

@@ -25,7 +25,8 @@ final class AppSettings: ObservableObject {
     /// 1 = Blur screen notification（铺满一屏的虚化提醒）。默认取 1，
     /// 因为对标宣传的就是 "Full Screen Reminders"。
     @Published var notificationStyle: Int { didSet { save(notificationStyle, "notificationStyle") } }
-    /// 全屏提醒自动关闭（对标 "Auto-close after 10 sec"）
+    /// 全屏提醒自动关闭（对标 "Auto-close after 10 sec"）。
+    /// 默认关闭：提醒应当一直留在屏幕上，只有用户主动打开这个开关才自动收掉。
     @Published var autoCloseNotification: Bool { didSet { save(autoCloseNotification, "autoCloseNotification") } }
     /// 登录时启动（ServiceManagement，非 App Store 分发时可能注册失败，只记录状态）
     @Published var launchAtLogin: Bool { didSet { save(launchAtLogin, "launchAtLogin"); applyLaunchAtLogin() } }
@@ -36,10 +37,26 @@ final class AppSettings: ObservableObject {
     @Published var monitorName: String { didSet { save(monitorName, "monitorName"); onLayoutChange?() } }
     /// Widget 页「Default creation type」：0 = Reminder，1 = Task（+ 新建的默认模式）
     @Published var defaultCreationType: Int { didSet { save(defaultCreationType, "defaultCreationType") } }
+    /// 菜单栏模式（对标宣传页 "Menu bar Mode"）：把桌面 widget 藏起来，
+    /// 改用菜单栏图标 + 全局快捷键唤出。
+    @Published var menuBarMode: Bool { didSet { save(menuBarMode, "menuBarMode"); onMenuBarModeChange?() } }
+    /// 唤出 widget 的全局快捷键（默认 ⌥⌘A），改动后要重新注册热键
+    @Published var openWidgetHotKey: HotKeyBinding {
+        didSet {
+            if let data = try? JSONEncoder().encode(openWidgetHotKey) {
+                defaults.set(data, forKey: "openWidgetHotKey")
+            }
+            onHotKeyChange?()
+        }
+    }
     @Published var animateTray: Bool { didSet { save(animateTray, "animateTray") } }
 
     /// Widget 需要按新位置/新屏幕重新摆放时触发
     var onLayoutChange: (() -> Void)?
+    /// 菜单栏模式开关变化时触发（建 / 撤状态项、显示 / 隐藏桌面 widget）
+    var onMenuBarModeChange: (() -> Void)?
+    /// 快捷键变化时触发（重新注册全局热键）
+    var onHotKeyChange: (() -> Void)?
 
     private let defaults = UserDefaults.standard
 
@@ -56,13 +73,21 @@ final class AppSettings: ObservableObject {
         soundIndex = UserDefaults.standard.object(forKey: "soundIndex") as? Int ?? 0
         notificationStyle = UserDefaults.standard.object(forKey: "notificationStyle") as? Int ?? 1
         isPro = AppSettings.bool("isPro", default: false)
-        autoCloseNotification = AppSettings.bool("autoCloseNotification", default: true)
+        // 默认关闭，用户需要时自己在 Notifications 页打开
+        autoCloseNotification = AppSettings.bool("autoCloseNotification", default: false)
         launchAtLogin = SMAppService.mainApp.status == .enabled
         widgetEffect = WidgetEffect(rawValue: UserDefaults.standard.object(forKey: "widgetEffect") as? Int ?? 1) ?? .liquidGlass
         widgetPosition = WidgetPosition(rawValue: UserDefaults.standard.object(forKey: "widgetPosition") as? Int ?? 2) ?? .custom
         widgetSize = UserDefaults.standard.object(forKey: "widgetSize") as? Double ?? 1.0
         monitorName = UserDefaults.standard.string(forKey: "monitorName") ?? ""
         defaultCreationType = UserDefaults.standard.object(forKey: "defaultCreationType") as? Int ?? 0
+        menuBarMode = AppSettings.bool("menuBarMode", default: false)
+        if let data = UserDefaults.standard.data(forKey: "openWidgetHotKey"),
+           let binding = try? JSONDecoder().decode(HotKeyBinding.self, from: data) {
+            openWidgetHotKey = binding
+        } else {
+            openWidgetHotKey = GlobalHotKeyManager.defaultOpenWidget
+        }
         animateTray = AppSettings.bool("animateTray", default: true)
     }
 

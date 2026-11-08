@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 /// 设置窗口：6 个 Tab，逐页按对标 DeskMinder 真实截图还原
 /// （窗口 540x512pt、左右边距 32.5、行高 52.5、大标题 26pt）。
@@ -21,6 +22,8 @@ struct SettingsRootView: View {
     @State private var m3 = 15
     @State private var m4 = 25
     @State private var showPro = false
+    /// 全局快捷键录制器
+    @StateObject private var recorder = ShortcutRecorder()
 
     /// 交给 AppDelegate 把窗口高度调到当前页签的自然高度（对标截图每页高度不同）
     var onPaneHeightChange: ((CGFloat) -> Void)?
@@ -46,6 +49,7 @@ struct SettingsRootView: View {
         // 背景交给窗口的 NSGlassEffectView（Liquid Glass），这里保持透明
         .background(Color.clear)
         .sheet(isPresented: $showPro) { ProPaywallView() }
+        .background(KeyCaptureHost(recorder: recorder).frame(width: 0, height: 0))
         .onChange(of: selection) { _, tab in onPaneHeightChange?(tab.windowHeight) }
         .onAppear { onPaneHeightChange?(selection.windowHeight) }
     }
@@ -113,6 +117,11 @@ struct SettingsRootView: View {
             SettingsRow(label: "Launch at Login") {
                 SettingsSwitch(isOn: $settings.launchAtLogin)
             }
+
+            SettingsRow(label: "Menu Bar Mode") {
+                SettingsSwitch(isOn: $settings.menuBarMode)
+            }
+            RowHint(text: "Hide the widget from your desktop and open it using a shortcut whenever needed.")
 
             SettingsRow(label: "Sync with Apple Reminders", showsDivider: false) {
                 SettingsSwitch(isOn: $settings.syncWithReminders)
@@ -375,7 +384,9 @@ struct SettingsRootView: View {
             }
             .padding(.bottom, 10)
 
-            SettingsRow(label: "Open Widget") { recordButton() }
+            SettingsRow(label: "Open Widget") {
+                hotKeyButton(.openWidget)
+            }
             SettingsRow(label: "Cancel Last Reminder") { recordButton() }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -421,6 +432,36 @@ struct SettingsRootView: View {
         Button("Record Shortcut") { }
             .buttonStyle(.glass)
             .controlSize(.regular)
+    }
+
+    // MARK: 全局快捷键录制
+
+    /// 快捷键行的按钮：显示当前绑定，点击进入录制
+    private func hotKeyButton(_ which: HotKeyTarget) -> some View {
+        HStack(spacing: 10) {
+            if recorder.isRecording && recorder.target == which {
+                Text("Press keys…")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                recorder.startRecording(for: which)
+            } label: {
+                // 读 revision 是为了在绑定变化后让这段视图重新求值
+                Text(recorder.currentDisplay(which))
+                    .font(.system(size: 13, weight: .medium))
+                    .monospaced()
+                    .id(recorder.bindingRevision)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.regular)
+            .disabled(recorder.isRecording && recorder.target == which)
+        }
+        .onReceive(recorder.$captured.compactMap { $0 }) { binding in
+            // captured 一有值就写回设置并退出录制
+            guard let target = recorder.target else { return }
+            recorder.finishRecording(binding, for: target)
+        }
     }
 
     // MARK: About
@@ -497,6 +538,20 @@ struct SettingsRootView: View {
                     .fill(Color.primary.opacity(0.10))
             )
     }
+}
+
+/// 把录制用的 key capture view 塞进 SwiftUI 视图树，
+/// 它才能拿到 first responder 收到真实按键。
+struct KeyCaptureHost: NSViewRepresentable {
+    let recorder: ShortcutRecorder
+
+    func makeNSView(context: Context) -> NSView {
+        let view = recorder.captureView
+        view.frame = .zero
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 enum SettingsTab: String, CaseIterable, Identifiable {

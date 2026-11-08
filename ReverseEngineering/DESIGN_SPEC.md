@@ -402,11 +402,55 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
 - Snooze 直接建一个 5 分钟的同名定时器（`_showSnoozeMenu` 的菜单项留作后续）。
 - 选了 blur 样式时**不再排系统通知**，否则到点会弹两次（`NotificationService.schedule` 里直接 return）。
 
-### 点时间图标要有声音
+### 点时间图标要有声音（早期结论，已被第五轮纠错覆盖，见下一节）
 
 对标把点击音和触觉放在同一个开关（`_audioHapticExperiences`）里。
 `tapIcon()` 现在：触觉 `HapticsService.tick()` + `SoundManager.play(.drag)`
 （0.066s 的 `drag-sound.aiff`，与拉伸滴声同一个音源），受"播放拖拽音效"开关控制。
+
+### 音效归位 / 胶囊出现组合动画（用户第五轮纠错）
+
+| 动作 | 声音 | 落点 |
+|---|---|---|
+| 点「+」创建草稿 | 静音 | `TimerManager.create()` 移除 `.drag` |
+| 点时间图标切 Reminder / Task（含进入编辑态） | 静音，保留触觉 | `GlassPill.tapIcon()` 移除 `playTapSound()` |
+| 拉伸中每跨 1 分钟 | `drag-sound.aiff` 66ms 滴声 | 见 §4，不变 |
+| 拉伸松手 | **`Pong.aiff`（0.85s）确认音** | `onEnded` 由 `.drag` 改 `.pong`，对标 `onCollapseSound` |
+
+胶囊出现：onboarding 视频 f26 是「又矮又窄」的**空心玻璃条**（约最终 6 成大小），
+f28 才看得清 `1 min / |||`，f30 / f34 宽高一起长到位 —— 不是单纯宽度从 0 横向拉开。
+因此在原有宽度展开曲线之外叠加一套组合动画：
+`scaleEffect(0.62 → 1, anchor: .center)` 让整体从小到大；内容按
+`(p - 0.30) / 0.70` 延迟淡入并 `0.90 → 1` 轻微放大；玻璃底始终可见。
+过冲部分 clamp 到 1，避免宽度过冲 10.8% 与缩放过冲相乘变成 15%。
+
+### 完整文本展示 / 到期优先级（用户第六轮纠错）
+
+- 旧实现：`displayFullText` 时在胶囊**下方** `.overlay(alignment: .bottom)` 挂一行
+  9pt 的「标题 · mm:ss」小字 —— 位置错误，已删除。
+- 对标截图（用户本轮提供）：`+` / 白色圆环「19」/ 右侧深色胶囊；胶囊内左侧是
+  完整标题「写新视频脚本」、右侧是白 10% 底的「20 min」圆角块；
+  **没有 `|||` 拉伸手柄、没有「· HH:MM」、胶囊下方没有独立文字行**。
+- 实现：新增只读 `FullTextPill`（190×36pt，标题 + `N min` 块），无草稿胶囊时
+  出现在 HStack 末尾；有草稿时由 `GlassPill` 把「· HH:MM」换成标题、非编辑态
+  宽度放宽到 198pt，并保留模式图标 / 拉伸手柄等既有交互热区。
+  `N min` 取设定时长 `duration`（圆环里的 19 才是剩余分钟数）。
+- 优先级：`TimerManager.rings` 按 `fireDate` 升序 —— 最近到期排第一位；
+  信息胶囊取 `nextTimer`（fireDate 最小），多个任务/提醒时始终展示最紧急的一条。
+
+### Sounds 开关滞后一拍（用户第七轮纠错）
+
+现象：Focus 页关掉「Sounds」，滴答声继续；**再点开反而停了**。
+
+根因：`@Published` 在 **willSet** 阶段就把新值发给订阅者。
+`TimerManager.init()` 里的 `sink` 是同步执行的，里面回读
+`settings.playFocusSound` 拿到的是**旧值** —— 用 `swift -e` 实测：
+`sink 收到新值: false  读属性拿到: true`。于是开关状态整整错一拍。
+
+修法：`sink { enabled, index in ... }` 直接用订阅收到的新值，传给
+`syncFocusLoop(soundsEnabled:soundIndex:)`；只有 `persist()` 这类常规路径
+不传参时才回读 settings（那时属性已写入，是准确值）。
+顺带修好换选音效卡时循环仍播放上一个素材的问题。
 
 ### 图标切换有动画 + 「图标 + N min」块内有道高光扫过
 
@@ -567,6 +611,8 @@ Shortcuts / About）此前是我们自拟的旧布局，全部按截图重写。
 - **Notifications**：笔记本插画（自绘路径）、通知样式分段（全屏虚化/常规）、
   自定义音效（播放按钮 + 开关）、10 秒后自动关闭（真实接线：
   全屏提醒 present 后 `Task.sleep(10s)` 自动 dismiss）。
+  **默认关闭**（`autoCloseNotification` 默认 `false`），提醒常驻屏幕，
+  只有用户主动打开开关才会 10 秒后收掉。
 - **Focus**：专注模式大标题 + 「尤其适合注意力不易集中的人」副标题、
   声音开关 + 四张音效卡（滴答/心跳/双耳节拍/放松节拍，选中描边、
   未开声音置灰）、在小组件中显示完整文本（仅任务）、底部 widget 预览卡。

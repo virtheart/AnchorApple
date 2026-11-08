@@ -22,6 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var historyWindow: NSWindow?
     /// 右键菜单挂在 widget 窗口上（不再用菜单栏图标入口）
     private var widgetMenu: NSMenu?
+    /// 菜单栏模式的状态项（对标宣传页 "Menu bar Mode"）
+    private var menuBar: MenuBarController?
+    /// 全局热键管理器（唤出 widget）
+    private let hotKeys = GlobalHotKeyManager()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -35,7 +39,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.onLayoutChange = { [weak widget] in widget?.applyLayout() }
         bridge.openSettings = { [weak self] in self?.openSettings() }
         bridge.openHistory = { [weak self] in self?.openHistory() }
+
+        // 菜单栏状态项常驻（对标宣传页：菜单栏里显示图标 + 剩余分钟数 + 悬停提示）
+        let menuBar = MenuBarController(timers: timers, settings: settings)
+        menuBar.onOpenSettings = { [weak self] in self?.openSettings() }
+        menuBar.onOpenHistory = { [weak self] in self?.openHistory() }
+        menuBar.onToggleAlwaysOnDesktop = { [weak self] in
+            guard let self else { return }
+            self.settings.alwaysOnDesktop.toggle()
+            self.syncWidgetVisibility()
+        }
+        menuBar.onQuit = { NSApp.terminate(nil) }
+        menuBar.quotaText = { [weak self] in
+            guard let self else { return "" }
+            return self.settings.isPro
+                ? L("PRO — unlimited reminders")
+                : L("You have %lld reminders left",
+                     max(0, DMDesign.freeTimerLimit - self.timers.active.count))
+        }
+        menuBar.onRevealWidget = { [weak self] in self?.toggleWidgetVisibility() }
+        // 点菜单栏图标 = 等价于点桌面 widget 的「+ / ×」按钮：
+        // 没有草稿 → 新建一条并展开输入框；已有草稿 → 取消它（与 widget 的按钮语义一致）。
+        menuBar.onCreateReminder = { [weak self] in
+            guard let self else { return }
+            if let draft = self.timers.draft {
+                self.timers.delete(id: draft.id)
+                return
+            }
+            self.revealWidget()
+            self.timers.createDefault()
+        }
+        self.menuBar = menuBar
+        menuBar.applyEnabled(true)
+
+        // 「菜单栏模式」只控制桌面 widget 的显隐：开启后桌面干净，靠菜单栏 + 快捷键唤出
+        settings.onMenuBarModeChange = { [weak self] in self?.syncWidgetVisibility() }
+
+        // 全局快捷键唤出 widget（菜单栏模式下桌面是藏着的，快捷键是主入口）
+        hotKeys.register(id: GlobalHotKeyManager.openWidgetID,
+                         binding: settings.openWidgetHotKey) { [weak self] in
+            self?.toggleWidgetVisibility()
+        }
+        settings.onHotKeyChange = { [weak self] in
+            guard let self else { return }
+            self.hotKeys.register(id: GlobalHotKeyManager.openWidgetID,
+                                  binding: self.settings.openWidgetHotKey) { [weak self] in
+                self?.toggleWidgetVisibility()
+            }
+        }
+
         widget?.show()
+        // show() 之后按设置统一一次显隐（菜单栏模式 / alwaysOnDesktop 关时仍要藏起来）
+        syncWidgetVisibility()
 
         installWidgetContextMenu()
         timers.start()
@@ -118,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleAlwaysOnDesktop() {
         settings.alwaysOnDesktop.toggle()
+        syncWidgetVisibility()
     }
 
     @objc private func openSettingsAction() { openSettings() }
@@ -125,6 +181,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openHistoryAction() { openHistory() }
 
     @objc private func quit() { NSApp.terminate(nil) }
+
+    // MARK: 菜单栏模式
+
+    /// 桌面 widget 是否应该可见：
+    /// - 菜单栏模式开 → 桌面藏起来，只用菜单栏图标 / 快捷键（对标宣传页）
+    /// - 关 → 按 alwaysOnDesktop 决定（右键菜单里的「始终显示在桌面」）
+    private func syncWidgetVisibility() {
+        guard let widget else { return }
+        if settings.menuBarMode || !settings.alwaysOnDesktop {
+            widget.panel.orderOut(nil)
+        } else {
+            widget.show()
+        }
+    }
+
+    /// 快捷键 / 菜单栏菜单唤出桌面 widget
+    private func revealWidget() {
+        guard let widget else { return }
+        widget.show()
+        widget.focus()
+        // 唤出后要让 alwaysOnDesktop 也保持一致，否则下次 sync 又把它藏回去
+        if !settings.alwaysOnDesktop {
+            settings.alwaysOnDesktop = true
+        }
+    }
+
+    /// 快捷键：widget 可见就藏起来，不可见就唤出来（对标"随时需要就能打开"）
+    private func toggleWidgetVisibility() {
+        guard let widget else { return }
+        if widget.panel.isVisible {
+            widget.panel.orderOut(nil)
+        } else {
+            revealWidget()
+        }
+    }
 
     // MARK: 独立窗口
 

@@ -1,0 +1,262 @@
+import AppKit
+import SwiftUI
+import Combine
+import Carbon.HIToolbox
+
+/// 全局快捷键（Carbon `RegisterEventHotKey`）。
+///
+/// 对标宣传页 "Menu bar Mode"：可以把小组件从桌面藏起来，需要时用快捷键唤出。
+/// Carbon 热键不需要辅助功能权限，也不会抢走别的 App 的按键。
+///
+/// 绑定以 (keyCode, carbonModifiers) 存进 UserDefaults，重启后自动恢复。
+struct HotKeyBinding: Codable, Equatable {
+    /// 虚拟键码（`NSEvent.keyCode`，存成 Int32 便于 JSON）
+    var keyCode: Int32
+    /// Carbon 修饰键掩码：cmdKey 256 / shiftKey 512 / optionKey 2048 / controlKey 4096
+    var modifiers: Int
+
+    init(keyCode: Int32, modifiers: Int) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+    }
+
+    /// 从 NSEvent 的修饰键转 Carbon 掩码
+    static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> Int {
+        var m = 0
+        if flags.contains(.command) { m |= Int(cmdKey) }
+        if flags.contains(.shift) { m |= Int(shiftKey) }
+        if flags.contains(.option) { m |= Int(optionKey) }
+        if flags.contains(.control) { m |= Int(controlKey) }
+        return m
+    }
+
+    /// 显示用文本，例如 "⌥⌘A"
+    var displayText: String {
+        var s = ""
+        if modifiers & Int(controlKey) != 0 { s += "⌃" }
+        if modifiers & Int(optionKey) != 0 { s += "⌥" }
+        if modifiers & Int(shiftKey) != 0 { s += "⇧" }
+        if modifiers & Int(cmdKey) != 0 { s += "⌘" }
+        return s + HotKeyBinding.keyName(for: keyCode)
+    }
+
+    /// 虚拟键码 → 字符（只处理常见可打印键，其余回退成 "Key N"）
+    static func keyName(for code: Int32) -> String {
+        if code >= 49, code <= 57 { return String(code - 48) }                     // 1-9
+        if code >= 65, code <= 90 {                                              // A-Z
+            return String(UnicodeScalar(UInt8(code & 0x7F)))
+        }
+        switch code {
+        case 0: return "A"
+        case 1: return "S"
+        case 2: return "D"
+        case 3: return "F"
+        case 11: return "B"
+        case 14: return "Y"
+        case 12: return "Q"
+        case 15: return "R"
+        case 17: return "T"
+        case 19: return "O"
+        case 20: return "U"
+        case 21: return "["
+        case 22: return "]"
+        case 32: return "Space"
+        case 36: return "Return"
+        case 37: return "←"
+        case 38: return "↑"
+        case 39: return "→"
+        case 40: return "↓"
+        case 49: return "`"
+        default: return "Key \(code)"
+        }
+    }
+}
+
+/// 全局热键管理器：注册 / 注销 / 持久化。
+@MainActor
+final class GlobalHotKeyManager {
+    /// 每个热键一个 id（EventHotKeyID.id），注销时按 id 找
+    private var refs: [UInt32: EventHotKeyRef] = [:]
+    private var actions: [UInt32: () -> Void] = [:]
+    private static var sharedHandler: EventHandlerRef?
+
+    /// 打开小组件：默认 ⌥⌘A
+    static let openWidgetID: UInt32 = 1
+    static let defaultOpenWidget = HotKeyBinding(keyCode: 0, modifiers: Int(optionKey) | Int(cmdKey))
+
+    init() {
+        Self.installEventHandler()
+    }
+
+    /// 注册（重复注册同一 id 会先注销旧的）
+    func register(id: UInt32, binding: HotKeyBinding, action: @escaping () -> Void) {
+        unregister(id: id)
+        actions[id] = action
+        var ref: EventHotKeyRef?
+        let hotKeyID = EventHotKeyID(signature: Self.signature, id: id)
+        let status = RegisterEventHotKey(UInt32(binding.keyCode),
+                                         UInt32(binding.modifiers),
+                                         hotKeyID,
+                                         GetApplicationEventTarget(),
+                                         0,
+                                         &ref)
+        if status == noErr, let ref {
+            refs[id] = ref
+        } else {
+            actions[id] = nil
+            NSLog("GlobalHotKey: 注册失败 id=\(id) status=\(status)")
+        }
+    }
+
+    func unregister(id: UInt32) {
+        if let ref = refs[id] { UnregisterEventHotKey(ref) }
+        refs.removeValue(forKey: id)
+        actions.removeValue(forKey: id)
+    }
+
+    /// 存 / 取绑定
+    static func loadBinding(_ key: String, fallback: HotKeyBinding) -> HotKeyBinding {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let binding = try? JSONDecoder().decode(HotKeyBinding.self, from: data) else {
+            return fallback
+        }
+        return binding
+    }
+
+    static func saveBinding(_ binding: HotKeyBinding, for key: String) {
+        guard let data = try? JSONEncoder().encode(binding) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+
+    private static let signature: OSType = 0x414E4348   // 'ANCH'
+
+    /// Carbon 事件回调必须是 C 函数指针，所以走一个静态表查回 Swift 闭包
+    private static let eventHandler: EventHandlerUPP = { _, event, _ in
+        guard let event else { return noErr }
+        var hotKeyID = EventHotKeyID()
+        let status = GetEventParameter(event,
+                                       EventParamName(kEventParamDirectObject),
+                                       EventParamType(typeEventHotKeyID),
+                                       nil,
+                                       MemoryLayout<EventHotKeyID>.size,
+                                       nil,
+                                       &hotKeyID)
+        guard status == noErr, hotKeyID.signature == GlobalHotKeyManager.signature else {
+            return OSStatus(eventNotHandledErr)
+        }
+        let id = hotKeyID.id
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                GlobalHotKeyManager.sharedActions[id]?()
+            }
+        }
+        return noErr
+    }
+
+    /// 供 C 回调查表的静态动作表
+    nonisolated(unsafe) static var sharedActions: [UInt32: () -> Void] = [:]
+
+    private static func installEventHandler() {
+        guard sharedHandler == nil else { return }
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
+                                  eventKind: UInt32(kEventHotKeyPressed))
+        var handler: EventHandlerRef?
+        let status = InstallEventHandler(GetApplicationEventTarget(),
+                                         eventHandler,
+                                         1,
+                                         &spec,
+                                         nil,
+                                         &handler)
+        if status == noErr { sharedHandler = handler }
+    }
+}
+
+/// 快捷键录制器：设置页点「录制快捷键」后捕获下一次组合键。
+///
+/// 用一个隐藏的 NSView 做 first responder 捕获 keyDown —— 这是 macOS 上
+/// 录制快捷键的标准做法：设置窗口激活时，真实按键一定送到这个 view，
+/// 不依赖辅助功能权限，也不依赖事件注入是否被本地 monitor 接受。
+enum HotKeyTarget: String, Hashable {
+    case openWidget
+}
+
+/// 录制状态与结果。挂在设置页根视图上（@StateObject），
+/// 捕获到组合键后写回 AppSettings 并重新注册热键。
+@MainActor
+final class ShortcutRecorder: NSObject, ObservableObject {
+    @Published var isRecording = false
+    /// 正在录制哪个目标
+    @Published private(set) var target: HotKeyTarget?
+    /// 录到的组合键（写回后清空）
+    @Published var captured: HotKeyBinding?
+    /// 绑定变化计数：写回 settings 后自增，用来驱动按钮文字刷新
+    @Published private(set) var bindingRevision = 0
+
+    /// 承接按键的 view：录制时成为 first responder
+    let captureView = KeyCaptureView()
+
+    override init() {
+        super.init()
+        captureView.onKey = { [weak self] binding in
+            guard let self else { return }
+            self.captured = binding
+        }
+    }
+
+    func startRecording(for target: HotKeyTarget) {
+        stop()
+        self.target = target
+        isRecording = true
+        // 让 capture view 拿到 first responder（需窗口已 key）
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.captureView.becomeFirstResponder()
+        }
+    }
+
+    /// 捕获到组合键后调用：写回设置
+    func finishRecording(_ binding: HotKeyBinding, for target: HotKeyTarget) {
+        switch target {
+        case .openWidget:
+            AppSettings.shared.openWidgetHotKey = binding
+        }
+        bindingRevision += 1
+        captured = nil
+        stop()
+    }
+
+    /// 按钮上显示的当前绑定
+    func currentDisplay(_ target: HotKeyTarget) -> String {
+        switch target {
+        case .openWidget:
+            return AppSettings.shared.openWidgetHotKey.displayText
+        }
+    }
+
+    func stop() {
+        captureView.resignFirstResponder()
+        isRecording = false
+        self.target = nil
+    }
+}
+
+/// 只负责接 keyDown 的 NSView
+final class KeyCaptureView: NSView {
+    /// 捕获到的组合键（只给有修饰键的组合 / 功能键）
+    var onKey: ((HotKeyBinding) -> Void)?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        var mods = HotKeyBinding.carbonModifiers(from: event.modifierFlags)
+        if let flags = event.cgEvent?.flags {
+            if flags.contains(.maskCommand) { mods |= Int(cmdKey) }
+            if flags.contains(.maskAlternate) { mods |= Int(optionKey) }
+            if flags.contains(.maskShift) { mods |= Int(shiftKey) }
+            if flags.contains(.maskControl) { mods |= Int(controlKey) }
+        }
+        let isFunctionKey = event.keyCode >= 122 || event.keyCode == 36 || event.keyCode == 37
+        guard mods != 0 || isFunctionKey else { return }
+        onKey?(HotKeyBinding(keyCode: Int32(event.keyCode), modifiers: mods))
+    }
+}
