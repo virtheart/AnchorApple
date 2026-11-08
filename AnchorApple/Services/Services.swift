@@ -28,7 +28,7 @@ final class NotificationService {
             if !self.authorized { await self.requestIfNeeded() }
             guard self.authorized else { return }
             let content = UNMutableNotificationContent()
-            content.title = "DeskMinder Timer"
+            content.title = L("DeskMinder Timer")
             content.body = timer.title
             content.categoryIdentifier = "DESKMINDER_REMINDER"
             if sound { content.sound = .default }
@@ -42,7 +42,7 @@ final class NotificationService {
     func fire(timer: TimerReminder, sound: Bool) {
         guard authorized else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Timer finished"
+        content.title = L("Timer finished")
         content.body = timer.title
         if sound { content.sound = .default }
         let request = UNNotificationRequest(identifier: "\(timer.id.uuidString)-fired",

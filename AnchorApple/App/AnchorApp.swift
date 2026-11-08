@@ -26,6 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
+        // 先把语言查找层装好，再建任何窗口/菜单
+        LanguageManager.shared.bootstrap()
+        LanguageManager.shared.onChange = { [weak self] in self?.syncWindowTitles() }
+
         widget = WidgetWindowController(timers: timers, settings: settings, bridge: bridge)
         bridge.openSettings = { [weak self] in self?.openSettings() }
         bridge.openHistory = { [weak self] in self?.openHistory() }
@@ -35,7 +39,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timers.start()
         warmUp()
         // 调试开关：便于在设计校验时直接打开设置窗口截图
-        if ProcessInfo.processInfo.environment["ANCHOR_SHOW_SETTINGS"] == "1" {
+        // （`open -n App.app --args --show-settings`，也支持 ANCHOR_SHOW_SETTINGS=1 环境变量）
+        let wantsSettings = ProcessInfo.processInfo.environment["ANCHOR_SHOW_SETTINGS"] == "1"
+            || CommandLine.arguments.contains("--show-settings")
+        if wantsSettings {
             openSettings()
         }
     }
@@ -71,20 +78,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        addItem(menu, "Settings", #selector(openSettingsAction), "")
-        addItem(menu, "History", #selector(openHistoryAction), "")
+        addItem(menu, L("Settings"), #selector(openSettingsAction), "")
+        addItem(menu, L("History"), #selector(openHistoryAction), "")
 
         // 剩余额度是说明性文字，不可点（对标 "You have 0 reminders left"）
         let quota = settings.isPro
-            ? "PRO — unlimited reminders"
-            : "You have \(max(0, DMDesign.freeTimerLimit - timers.active.count)) reminders left"
+            ? L("PRO — unlimited reminders")
+            : L("You have %lld reminders left", max(0, DMDesign.freeTimerLimit - timers.active.count))
         let quotaItem = NSMenuItem(title: quota, action: nil, keyEquivalent: "")
         quotaItem.isEnabled = false
         menu.addItem(quotaItem)
 
         menu.addItem(.separator())
 
-        let onDesktop = NSMenuItem(title: "Always on Desktop",
+        let onDesktop = NSMenuItem(title: L("Always on Desktop"),
                                    action: #selector(toggleAlwaysOnDesktop),
                                    keyEquivalent: "")
         onDesktop.target = self
@@ -92,13 +99,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(onDesktop)
 
         menu.addItem(.separator())
-        addItem(menu, "Quit", #selector(quit), "q")
+        addItem(menu, L("Quit"), #selector(quit), "q")
     }
 
     private func addItem(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String) {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = self
         menu.addItem(item)
+    }
+
+    /// 语言切换后，已打开的窗口标题要跟着改（AppKit 标题不参与 SwiftUI 重建）
+    private func syncWindowTitles() {
+        settingsWindow?.title = L("Settings")
+        historyWindow?.title = L("History")
     }
 
     @objc private func toggleAlwaysOnDesktop() {
@@ -144,7 +157,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 把 SwiftUI 内容放进玻璃窗口的 contentView 区域
     private func host<V: View>(_ view: V, in window: NSWindow, size: NSSize) {
         guard let glass = window.contentView as? NSGlassEffectView else { return }
-        let hosting = NSHostingView(rootView: view)
+        // 套一层 LocalizedRoot：切语言时整棵子树换 id 重建，文案立即生效
+        let hosting = NSHostingView(rootView: LocalizedRoot { view })
         // 全尺寸内容视图：填满玻璃（含标题栏区域），SwiftUI 内部自己留标题栏高度
         hosting.frame = glass.bounds
         hosting.autoresizingMask = [.width, .height]
@@ -157,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settingsWindow == nil {
             let size = DMDesign.settingsSize
             let window = makeGlassWindow(size: size)
-            window.title = "Settings"
+            window.title = L("Settings")
             host(SettingsRootView()
                     .environmentObject(timers)
                     .environmentObject(settings),
@@ -172,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if historyWindow == nil {
             let size = CGSize(width: 560, height: 460)
             let window = makeGlassWindow(size: size)
-            window.title = "History"
+            window.title = L("History")
             host(HistoryWindowView()
                     .environmentObject(timers)
                     .environmentObject(settings),

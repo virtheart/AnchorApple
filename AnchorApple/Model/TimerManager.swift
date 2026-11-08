@@ -75,7 +75,7 @@ final class TimerManager: ObservableObject {
             if settings.playNotificationSound { SoundManager.shared.play(.notification) }
             if settings.hapticFeedback { HapticsService.impact() }
             changed = true
-            lastMessage = "\(finished.title) 已完成"
+            lastMessage = L("%@ completed", finished.title)
         }
         if changed {
             active.removeAll { $0.state == .completed }
@@ -86,12 +86,13 @@ final class TimerManager: ObservableObject {
     @discardableResult
     func create(title: String, duration: TimeInterval, mode: TimerMode) -> Bool {
         guard canCreate else {
-            lastMessage = "免费版最多 \(DMDesign.freeTimerLimit) 个提醒，升级 PRO 解锁无限"
+            lastMessage = L("Free version supports up to %lld reminders. Upgrade to PRO for unlimited.",
+                            DMDesign.freeTimerLimit)
             return false
         }
         guard duration > 0 else { return false }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let timer = TimerReminder(title: trimmed.isEmpty ? (mode == .task ? "New Task" : "New Reminder") : trimmed,
+        let timer = TimerReminder(title: trimmed.isEmpty ? L(mode == .task ? "New Task" : "New Reminder") : trimmed,
                                   duration: duration,
                                   mode: mode)
         active.append(timer)

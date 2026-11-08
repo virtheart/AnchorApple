@@ -12,10 +12,19 @@ struct HistoryWindowView: View {
     @State private var hoveredID: UUID?
 
     enum Filter: String, CaseIterable, Identifiable {
-        case all = "All History"
-        case tasks = "Tasks"
-        case reminders = "Reminders"
+        case all
+        case tasks
+        case reminders
         var id: String { rawValue }
+
+        /// rawValue 是 String，直接塞进 Text 会绕过本地化，所以单独给 LocalizedStringKey
+        var title: LocalizedStringKey {
+            switch self {
+            case .all: return "All History"
+            case .tasks: return "Tasks"
+            case .reminders: return "Reminders"
+            }
+        }
     }
 
     private var items: [TimerReminder] {
@@ -58,7 +67,7 @@ struct HistoryWindowView: View {
 
             Picker("", selection: $filter) {
                 ForEach(Filter.allCases) { item in
-                    Text(item.rawValue).tag(item)
+                    Text(item.title).tag(item)
                 }
             }
             .pickerStyle(.segmented)
@@ -101,13 +110,22 @@ struct HistoryWindowView: View {
 
     // MARK: 空状态 / 列表
 
+    /// 同 planText：三元表达式必须显式标类型，否则会退化成 String
+    private var emptyTitle: LocalizedStringKey {
+        switch filter {
+        case .all: return "No timers"
+        case .tasks: return "No tasks"
+        case .reminders: return "No reminders"
+        }
+    }
+
     private var emptyState: some View {
         VStack(spacing: 10) {
             Spacer()
             Image(systemName: "clock")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(.tertiary)
-            Text(filter == .all ? "No timers" : "No \(filter.rawValue.lowercased())")
+            Text(emptyTitle)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.secondary)
             Text("All your timers will appear here")
@@ -128,7 +146,8 @@ struct HistoryWindowView: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 18)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title.isEmpty ? "Untitled" : item.title)
+                            // 标题是用户数据；空标题才回退到本地化占位文案
+                            Text(item.title.isEmpty ? L("Untitled") : item.title)
                                 .font(.system(size: 13))
                                 .lineLimit(1)
                             Text(item.completedAt ?? item.createdAt, style: .date)

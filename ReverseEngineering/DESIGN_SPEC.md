@@ -466,6 +466,79 @@ Always on Desktop / Quit ⌘Q。已删除 `NSStatusItem`（`setupStatusItem`）�
 
 ---
 
+## 5.8 国际化（中 / 英，跟随系统 + 手动切换）
+
+### 文案资产
+
+- `AnchorApple/Localizable.xcstrings`（String Catalog，`sourceLanguage = en`，
+  90 个键，全部显式写了 `en` / `zh-Hans` 两份）。工程由文件夹同步组管理，
+  文件放进 target 目录即自动入库；`localizations.supported` 追加 `en` / `zh-Hans`，
+  `development` 保持 `en`（不匹配任何语言时兜底英文）。
+- **关掉了 `STRING_CATALOG_GENERATE_SYMBOLS`**：`Reminder` 与 `REMINDER` 两个键
+  会生成同名 Swift 符号，`xcstringstool generate-symbols` 直接报错中断构建。
+  本工程不用 `.StringKey` 符号，关掉最省事。
+- 语言无关的键（`Anchor`、`·`、`· %@`、`%@ · %@`、`%lld`）标 `shouldTranslate: false`，
+  进源语言包但不进译文包，运行时落回键本身。
+
+### 运行时切换：改 Bundle 查找，而不是改调用点
+
+`LanguageManager` 在启动早期把 `Bundle.main` 的类换成 `LocalizedBundle`
+（`object_setClass`，子类不新增存储属性），并覆写
+`localizedString(forKey:value:table:)` 指向选定语言的 `.lproj`：
+
+```swift
+final class LocalizedBundle: Bundle, @unchecked Sendable {
+    override func localizedString(forKey key: String, value: String?, table t: String?) -> String {
+        if let b = LanguageStore.overrideBundle { return b.localizedString(forKey: key, value: value, table: t) }
+        return super.localizedString(forKey: key, value: value, table: t)
+    }
+}
+```
+
+这样 `Text("字面量")` / `Label` / `Button` / `NSLocalizedString` / `String(localized:)`
+**一次性全部生效**，不用给上百处调用点套 `LocalizedStringKey(...)`。
+显式选语言时 `overrideBundle` 指向该语言包；「跟随系统」时置 nil，落回 `Bundle` 原生解析。
+
+需要命令式取文案的地方（`NSMenu` 条目、窗口标题、通知内容、默认标题）用
+`L("key")` / `L("%lld min", n)` —— 它们拿不到 `LocalizedStringKey`。
+
+### 三个坑（都踩过）
+
+1. **别写 `AppleLanguages`**。早期实现为了「重启后也生效」把 `AppleLanguages`
+   写进本 app 偏好；结果 `CFBundle` 首次查找就把解析结果缓存了，
+   用户再切回「跟随系统」时删掉该键也回不到系统语言（界面仍是上一次的语言）。
+   现在完全不碰它，只靠查找层。
+2. **只改查找层不够，SwiftUI 还要重建**。`Text` 的值没变（同一个 key）时
+   SwiftUI 不会重新解析文案。根视图套 `LocalizedRoot`，在语言变化时换 `.id(revision)`
+   强制重建整棵子树；同时注入 `.environment(\.locale)`，让日期/数字跟着语言走
+   （英文环境下 `November 8, 2026`，中文环境自动变成中文日期）。
+3. **重建会丢 `@State`**。设置页的 Tab 选择改成 `@AppStorage("settingsTab")`，
+   否则切语言后从「通用」跳回「快捷键」。widget 用 `rebuildOnChange: false`：
+   它带着展开动画/草稿等中间态，不能为了换语言整体重建（胶囊里的 `N min` 用
+   `L()` 取成品字符串，随每秒重绘自然更新）。
+
+### 其它实现要点
+
+- 三元表达式必须显式标类型（`private var planText: LocalizedStringKey { … }`），
+  否则会被推断成 `String` 而绕过本地化；`Text(String)`、`Text(verbatim:)` 同理。
+- `SettingsTab` / `HistoryWindowView.Filter` 的 `rawValue` 只当 id 用，界面文案另给
+  `LocalizedStringKey` 计算属性。
+- 菜单是每次 `menuNeedsUpdate` 重建的，所以右键菜单天然跟着语言变；
+  已打开窗口的标题在 `LanguageManager.onChange` 里同步刷新。
+- 英文下「Default creation type」这类长标签会把分段控件挤换行，
+  `Picker` 的 `frame(maxWidth:)` 从 260 放宽到 330。
+
+### 验证
+
+- `.stringsdata` 差集（`SWIFT_EMIT_LOC_STRINGS`）确认 78 个编译期提取键全部在目录里；
+  先断言 `len(extracted) > 0` 且含对照键，否则「零漏译」可能是读取失败。
+- 运行时：`跟随系统`（中文）⇄ `English` 来回切，菜单 / 设置七个页签 / History /
+  全屏提醒 / 组件胶囊全部即时切换，窗口标题与重启后状态均正确。
+
+见 `29_i18n_zh_en.png`。
+
+---
+
 ## 6. 材质与取色基准（最容易翻车）
 
 - `screencapture -l <wid>` 抓的是窗口**脱离桌面合成**的自身渲染；
@@ -527,6 +600,7 @@ Always on Desktop / Quit ⌘Q。已删除 `NSStatusItem`（`setupStatusItem`）�
 | `26_fullscreen_fade_segments.png` | 全屏渐变按「底 0~20% 不变 / 20~65% 逐段变 / 65% 以上透明」重做，图上标了 20/30/40/50/60/65% 基准线 |
 | `27_fade_alpha_calibration.png` | 阶梯标定（10 段固定 alpha → 保留清晰度）与按标定重排后的最终曲线 |
 | `28_context_menu_glass_windows.png` | 右键菜单（替代菜单栏图标）+ Settings/History 改用 NSGlassEffectView，对标 vs 复刻 |
+| `29_i18n_zh_en.png` | 国际化：右键菜单 / 设置·通用（含语言选择器）/ 全屏提醒，中文 vs English |
 | `21_mode_switch_icon_sweep.png` | 模式切换的图标旋转缩放 + 胶囊光扫（慢放录制逐帧） |
 | `22_sweep_scope_timeblock.png` | 光扫修正：只在「图标 + N min」块内扫，方向随切换方向（左→右 / 右→左），块外 0 提升 |
 | `vdense/`（临时） | 27s 引导视频 60 帧密集抽帧 |

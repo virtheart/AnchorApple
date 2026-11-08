@@ -22,7 +22,8 @@ struct ScreenNotificationView: View {
     @State private var contentIn = false
 
     private var isTask: Bool { timer.mode == .task }
-    private var badge: String {
+    /// 显式标类型，避免三元表达式被推断成 String 而绕过本地化
+    private var badge: LocalizedStringKey {
         isTask ? "TASK COMPLETED" : "REMINDER"
     }
 
@@ -96,7 +97,7 @@ struct ScreenNotificationView: View {
 struct NotificationButton: View {
     enum Style { case filled, outlined }
 
-    let title: String
+    let title: LocalizedStringKey
     let symbol: String
     var style: Style = .outlined
     var action: () -> Void
@@ -204,7 +205,7 @@ final class ScreenNotificationPresenter {
                         .ignoresSafeArea()
                 }
             }
-            let hosting = NSHostingView(rootView: root)
+            let hosting = NSHostingView(rootView: LocalizedRoot(rebuildOnChange: false) { root })
             hosting.frame = screen.frame
             window.contentView = hosting
             window.alphaValue = 0

@@ -178,7 +178,9 @@ struct GlassPill: View {
                     if !isFocused { commitTimeEdit() }
                 }
         } else {
-            Text("\(displayMinutes) min")
+            // 用 L() 取成品字符串：胶囊每秒都会重算 body，
+            // 这里不会因为 SwiftUI 缓存文案而卡在旧语言上
+            Text(L("%lld min", displayMinutes))
                 .font(.system(size: DMDesign.minuteTextSize, weight: .regular))
                 .foregroundStyle(.white)
                 .fixedSize()

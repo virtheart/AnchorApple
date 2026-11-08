@@ -8,6 +8,8 @@
     "development": "en",
     "supported": [
       "Base",
+      "en",
+      "zh-Hans",
     ],
   },
   "files": [
@@ -57,7 +59,7 @@
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "REGISTER_APP_GROUPS": "YES",
         "SDKROOT": "auto",
-        "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
+        "STRING_CATALOG_GENERATE_SYMBOLS": "NO",
         "SUPPORTED_PLATFORMS": "macosx",
         "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
         "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
@@ -132,7 +134,7 @@
     "ONLY_ACTIVE_ARCH[config=Debug]": "YES",
     "OTHER_SWIFT_FLAGS": "-disable-sandbox",
     "PROJECT_UNIQUE_VALUE": "DRXEIZRV",
-    "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
+    "STRING_CATALOG_GENERATE_SYMBOLS": "NO",
     "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "DEBUG $(inherited)",
     "SWIFT_COMPILATION_MODE[config=Release]": "wholemodule",
     "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",

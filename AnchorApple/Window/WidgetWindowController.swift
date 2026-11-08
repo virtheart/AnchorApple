@@ -70,9 +70,11 @@ final class WidgetWindowController {
     init(timers: TimerManager, settings: AppSettings, bridge: WidgetBridge) {
         self.settings = settings
         self.bridge = bridge
-        let root = WidgetRootView(bridge: bridge)
-            .environmentObject(timers)
-            .environmentObject(settings)
+        let root = LocalizedRoot(rebuildOnChange: false) {
+            WidgetRootView(bridge: bridge)
+                .environmentObject(timers)
+                .environmentObject(settings)
+        }
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(origin: .zero, size: DMDesign.containerSize)
         panel.contentView = hosting

@@ -5,12 +5,25 @@ import SwiftUI
 struct SettingsRootView: View {
     @EnvironmentObject var timers: TimerManager
     @EnvironmentObject var settings: AppSettings
-    @State private var selection: SettingsTab = .shortcuts
+    @ObservedObject private var lang = LanguageManager.shared
+
+    /// 用 AppStorage 而不是 @State：语言切换会让整棵子树换 id 重建，
+    /// @State 会丢，存在 defaults 里才能切完语言仍停在原来的 Tab。
+    @AppStorage("settingsTab") private var selectionRaw = SettingsTab.shortcuts.rawValue
+    private var selection: SettingsTab {
+        get { SettingsTab(rawValue: selectionRaw) ?? .shortcuts }
+        nonmutating set { selectionRaw = newValue.rawValue }
+    }
+
     @State private var m1 = 5
     @State private var m2 = 10
     @State private var m3 = 15
     @State private var m4 = 25
     @State private var showPro = false
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -108,6 +121,18 @@ struct SettingsRootView: View {
     private var generalPane: some View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeader("General", "Widget behaviour and integrations.")
+            labeledRow("Language") {
+                Picker("", selection: languageBinding) {
+                    Text("Follow System").tag(AppLanguage.system)
+                    // 语言名用各自的母语写法，不随界面语言翻译
+                    Text(verbatim: "English").tag(AppLanguage.english)
+                    Text(verbatim: "简体中文").tag(AppLanguage.chinese)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.regular)
+                .frame(width: 148)
+            }
             toggleRow("Always on Desktop", isOn: $settings.alwaysOnDesktop)
             toggleRow("Hide in fullscreen", isOn: $settings.hideInFullscreen)
             toggleRow("Collapse widget on focus loss", isOn: $settings.collapseOnFocusLoss)
@@ -116,22 +141,31 @@ struct SettingsRootView: View {
                 Text("Reminder").tag(0)
                 Text("Task").tag(1)
             }
-            .pickerStyle(.segmented).frame(maxWidth: 260)
+            .pickerStyle(.segmented).frame(maxWidth: 330)
             Picker("Widget effect style", selection: .constant(0)) {
                 Text("Glass").tag(0)
                 Text("Solid").tag(1)
             }
-            .pickerStyle(.segmented).frame(maxWidth: 260)
+            .pickerStyle(.segmented).frame(maxWidth: 330)
             toggleRow("Sync with Apple Reminders", isOn: $settings.syncWithReminders)
             Text("Synchronizing with Apple Reminders will allow you to send reminders to your Apple Watch, iPhone, or iPad.")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
             HStack {
-                Text(settings.isPro ? "PRO unlocked" : "Free version — up to \(DMDesign.freeTimerLimit) reminders")
+                Text(planText)
                     .font(.system(size: 13))
                 Spacer()
                 if !settings.isPro { Button("Get PRO") { showPro = true } }
             }
         }
+    }
+
+    /// 三元表达式必须显式标成 LocalizedStringKey，否则会被推断成 String 而绕过本地化
+    private var planText: LocalizedStringKey {
+        settings.isPro ? "PRO unlocked" : "Free version — up to \(DMDesign.freeTimerLimit) reminders"
+    }
+
+    private var languageBinding: Binding<AppLanguage> {
+        Binding(get: { lang.language }, set: { lang.select($0) })
     }
 
     // MARK: Widget
@@ -164,7 +198,7 @@ struct SettingsRootView: View {
             toggleRow("Play notification sound", isOn: $settings.playNotificationSound)
             labeledRow("Test") {
                 Button("Show test notification") {
-                    let sample = TimerReminder(title: "Call Alex", duration: 1)
+                    let sample = TimerReminder(title: L("Call Alex"), duration: 1)
                     if settings.usesBlurScreenNotification {
                         ScreenNotificationPresenter.shared.present(timer: sample) { minutes in
                             timers.create(title: sample.title,
@@ -190,7 +224,7 @@ struct SettingsRootView: View {
                 HStack {
                     Image(systemName: index == settings.soundIndex ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(index == settings.soundIndex ? Color.accentColor : Color.secondary)
-                    Text(name)
+                    Text(verbatim: name)
                     Spacer()
                     Button("Preview") { SoundManager.shared.play(.focus) }.buttonStyle(.borderless)
                 }
@@ -207,9 +241,9 @@ struct SettingsRootView: View {
             Spacer(minLength: 12)
             AppGlyph(size: 92)
             Text("Anchor").font(.system(size: 22, weight: .bold))
-            Text("Version 1.0").font(.system(size: 12)).foregroundStyle(.secondary)
+            Text("Version \(appVersion)").font(.system(size: 12)).foregroundStyle(.secondary)
             Divider().padding(.vertical, 8)
-            Text("界面与交互规格来自对 DeskMinder 2.1.1 的公开二进制静态分析、运行时像素测量、onboarding 视频抽帧与逐帧动画录制。代码与资源均为独立编写。")
+            Text("The interface and interaction specifications come from public static binary analysis, runtime pixel measurement, onboarding video frame extraction and frame-by-frame animation recording of DeskMinder 2.1.1. All code and assets are independently authored.")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 380)
             Spacer()
@@ -219,7 +253,7 @@ struct SettingsRootView: View {
 
     // MARK: 通用行组件
 
-    private func sectionHeader(_ title: String, _ subtitle: String) -> some View {
+    private func sectionHeader(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.system(size: 17, weight: .bold))
             Text(subtitle).font(.system(size: 13)).foregroundStyle(.secondary)
@@ -227,7 +261,7 @@ struct SettingsRootView: View {
         .padding(.top, 4)
     }
 
-    private func labeledRow<A: View>(_ title: String, @ViewBuilder accessory: () -> A) -> some View {
+    private func labeledRow<A: View>(_ title: LocalizedStringKey, @ViewBuilder accessory: () -> A) -> some View {
         VStack(spacing: 0) {
             HStack {
                 Text(title).font(.system(size: 15))
@@ -239,7 +273,7 @@ struct SettingsRootView: View {
         }
     }
 
-    private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
+    private func toggleRow(_ title: LocalizedStringKey, isOn: Binding<Bool>) -> some View {
         VStack(spacing: 0) {
             HStack {
                 Text(title).font(.system(size: 15))
@@ -252,7 +286,7 @@ struct SettingsRootView: View {
     }
 
     /// 系统 Liquid Glass 按钮样式（macOS 26+），不再自绘白胶囊
-    private func recordButton(_ title: String) -> some View {
+    private func recordButton(_ title: LocalizedStringKey) -> some View {
         Button(title) { }
             .buttonStyle(.glass)
             .controlSize(.regular)
@@ -268,7 +302,19 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case about = "About"
 
     var id: String { rawValue }
-    var title: String { rawValue }
+
+    /// 文案按 LocalizedStringKey 返回（rawValue 是 String，直接 Text(rawValue) 会绕过本地化）
+    var title: LocalizedStringKey {
+        switch self {
+        case .general: return "General"
+        case .widget: return "Widget"
+        case .notifications: return "Notifications"
+        case .focus: return "Focus"
+        case .shortcuts: return "Shortcuts"
+        case .about: return "About"
+        }
+    }
+
     var icon: String {
         switch self {
         case .general: return "gearshape"
@@ -319,7 +365,7 @@ private struct ProPaywallView: View {
                 Label("Lifetime purchase forever", systemImage: "checkmark")
             }
             .font(.callout)
-            Text("本地演示版：真实内购需 App Store Connect 商品与签名配置。")
+            Text("Local demo build: a real in-app purchase needs App Store Connect products and code signing.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("Restore Purchases") { }
