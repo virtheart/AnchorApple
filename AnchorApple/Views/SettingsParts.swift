@@ -2,8 +2,9 @@ import SwiftUI
 
 // MARK: - 设置页通用排版
 //
-// 全部按对标截图（1080px = 2x，即窗口 540x512pt）实测：
-// 左右边距 32.5pt、行高 52.5pt、分隔线 1px@10%、页面大标题 26pt。
+// 按对标截图还原，实际取值以本文件与 DMDesign 为准：
+// 窗口基准 550x532pt（DMDesign.settingsSize）、左右边距 32.5pt、行高 48pt、
+// 分隔线 1px@10%、页面大标题 26pt。
 
 enum SettingsMetrics {
     static let hPadding: CGFloat = 32.5

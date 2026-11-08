@@ -3,7 +3,7 @@ import AppKit
 import Combine
 
 /// 设置窗口：6 个 Tab，逐页按对标 DeskMinder 真实截图还原
-/// （窗口 540x512pt、左右边距 32.5、行高 52.5、大标题 26pt）。
+/// （窗口基准 550x532pt、左右边距 32.5pt、行高 48pt、大标题 26pt）。
 struct SettingsRootView: View {
     @EnvironmentObject var timers: TimerManager
     @EnvironmentObject var settings: AppSettings

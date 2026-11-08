@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var widget: WidgetWindowController?
     private var settingsWindow: NSWindow?
     private var historyWindow: NSWindow?
-    /// 右键菜单挂在 widget 窗口上（不再用菜单栏图标入口）
+    /// widget 窗口的右键菜单；菜单栏常驻状态项由 `menuBar` 单独管理，两个入口互不影响
     private var widgetMenu: NSMenu?
     /// 菜单栏模式的状态项（对标宣传页 "Menu bar Mode"）
     private var menuBar: MenuBarController?
