@@ -55,9 +55,12 @@ final class WidgetWindowController {
     private let bridge: WidgetBridge
     private let settings: AppSettings
     private var dragMonitor: Any?
+    private var rightClickMonitor: Any?
     private var resignObserver: NSObjectProtocol?
     private var dragStart: (mouse: NSPoint, origin: NSPoint)?
     private var didDrag = false
+    /// 右键菜单内容由 AppDelegate 提供（要读写 TimerManager / AppSettings）
+    var contextMenu: (() -> NSMenu?)?
 
     /// 容器高度 106、按钮高度 36，按钮垂直居中，顶部透明留白 35pt
     private var buttonInset: CGFloat {
@@ -85,12 +88,14 @@ final class WidgetWindowController {
         hosting.addSubview(warmGlass)
         positionAtLaunch()
         installDragMonitor()
+        installRightClickMonitor()
         installFocusObserver()
         bridge.controller = self
     }
 
     deinit {
         if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }
+        if let rightClickMonitor { NSEvent.removeMonitor(rightClickMonitor) }
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
     }
 
@@ -175,6 +180,21 @@ final class WidgetWindowController {
 
         default:
             dragStart = nil
+        }
+    }
+
+    // MARK: 右键菜单
+
+    /// `NSView.menu` 在 SwiftUI 承载视图里会被吞掉（SwiftUI 自己处理右键），
+    /// 所以用本地事件监视器兜底：只在 widget 窗口内、且提供了菜单时才接管。
+    private func installRightClickMonitor() {
+        rightClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] event in
+            guard let self,
+                  event.window === self.panel,
+                  let view = self.panel.contentView,
+                  let menu = self.contextMenu?() else { return event }
+            NSMenu.popUpContextMenu(menu, with: event, for: view)
+            return nil
         }
     }
 

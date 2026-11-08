@@ -15,7 +15,7 @@ struct SettingsRootView: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
-            Divider()
+            Divider().opacity(0.5)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) { pane }
                     .padding(.horizontal, 26)
@@ -23,8 +23,9 @@ struct SettingsRootView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(width: DMDesign.settingsSize.width, height: DMDesign.settingsSize.height)
-        .background(DMDesign.settingsBackground)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // 背景交给窗口的 NSGlassEffectView（Liquid Glass），这里保持透明
+        .background(Color.clear)
         .sheet(isPresented: $showPro) { ProPaywallView() }
     }
 
@@ -41,15 +42,22 @@ struct SettingsRootView: View {
                         Text(tab.title).font(.system(size: 11, weight: .regular))
                     }
                     .frame(width: 84, height: 50)
-                    .background(RoundedRectangle(cornerRadius: 9)
-                        .fill(selection == tab ? DMDesign.settingsSelection : Color.clear))
                     .foregroundStyle(selection == tab ? Color.accentColor : Color.primary.opacity(0.82))
+                    .background {
+                        if selection == tab {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(.regularMaterial)
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Color.primary.opacity(0.10), lineWidth: 1))
+                        }
+                    }
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder
@@ -243,14 +251,11 @@ struct SettingsRootView: View {
         }
     }
 
+    /// 系统 Liquid Glass 按钮样式（macOS 26+），不再自绘白胶囊
     private func recordButton(_ title: String) -> some View {
         Button(title) { }
-            .buttonStyle(.plain)
-            .font(.system(size: 14))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 7)
-            .background(Capsule().fill(Color.white))
-            .overlay(Capsule().stroke(Color.black.opacity(0.14), lineWidth: 1))
+            .buttonStyle(.glass)
+            .controlSize(.regular)
     }
 }
 

@@ -430,6 +430,42 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
 
 ---
 
+## 5.7 右键菜单 + Liquid Glass 窗口（用户第五轮纠错）
+
+### 去掉菜单栏图标，改用 widget 右键
+
+对标没有菜单栏常驻图标，入口是**在 widget 上右键**：Settings / History / 剩余额度 /
+Always on Desktop / Quit ⌘Q。已删除 `NSStatusItem`（`setupStatusItem`）。
+
+复刻：
+- `AppDelegate` 实现 `NSMenuDelegate`，`menuNeedsUpdate` 每次弹出时重建条目，
+  这样「You have N reminders left」和「Always on Desktop」的勾选状态是实时的；
+- **`NSView.menu` 在 SwiftUI 承载视图里会被吞掉**（SwiftUI 自己处理右键），
+  必须用 `NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown])` 兜底：
+  只在 widget 窗口内、且拿到了菜单时才 `NSMenu.popUpContextMenu` 并消费事件；
+- 菜单用系统 `NSMenu`，不自绘 —— macOS 26 起系统菜单本身就是 Liquid Glass 材质，
+  自绘反而会退化成旧样式。`Quit` 带 `keyEquivalent "q"`，弹出时显示 ⌘Q。
+
+### Settings / History 窗口改 Liquid Glass
+
+对标这两个窗口是旧的深灰面板；按要求改用 macOS 26 的官方玻璃：
+
+- 窗口：`styleMask` 加 `.fullSizeContentView`、`titlebarAppearsTransparent`、
+  `titleVisibility = .hidden`、`titlebarSeparatorStyle = .none`、
+  `backgroundColor = .clear` / `isOpaque = false`；
+- `contentView` 直接换成 **`NSGlassEffectView(style: .regular)`**（AppKit 原生 Liquid Glass，
+  macOS 26+），`tintColor = windowBackgroundColor @ 10%` —— 纯玻璃太透、背后如果是花哨窗口
+  会顶上文字，这一层低透明度染色是系统玻璃面板的常见做法；
+- SwiftUI 内容 `.background(Color.clear)`，不要自己画底色；按钮改 `.buttonStyle(.glass)`；
+- **顶部不要自己再加留白**：`fullSizeContentView` 窗口里 SwiftUI 已经按 safe area 避让标题栏，
+  再加 `padding(.top)` 会变成「红黄绿下面一大片空白」；
+- History 重做成：标题 + 三段 `Picker(.segmented)`（All History / Tasks / Reminders）+
+  搜索框（`.thinMaterial`）+ 空状态（时钟图标 + No timers）/ 列表（行透明、hover 才高亮）。
+
+见 `28_context_menu_glass_windows.png`。
+
+---
+
 ## 6. 材质与取色基准（最容易翻车）
 
 - `screencapture -l <wid>` 抓的是窗口**脱离桌面合成**的自身渲染；
@@ -490,6 +526,7 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
 | `25_fullscreen_fade_even_slope.png` | 全屏渐变改为等斜率：上一版中段斜率 1.5（有断层感）vs 这一版每 10% 掉 0.086 |
 | `26_fullscreen_fade_segments.png` | 全屏渐变按「底 0~20% 不变 / 20~65% 逐段变 / 65% 以上透明」重做，图上标了 20/30/40/50/60/65% 基准线 |
 | `27_fade_alpha_calibration.png` | 阶梯标定（10 段固定 alpha → 保留清晰度）与按标定重排后的最终曲线 |
+| `28_context_menu_glass_windows.png` | 右键菜单（替代菜单栏图标）+ Settings/History 改用 NSGlassEffectView，对标 vs 复刻 |
 | `21_mode_switch_icon_sweep.png` | 模式切换的图标旋转缩放 + 胶囊光扫（慢放录制逐帧） |
 | `22_sweep_scope_timeblock.png` | 光扫修正：只在「图标 + N min」块内扫，方向随切换方向（左→右 / 右→左），块外 0 提升 |
 | `vdense/`（临时） | 27s 引导视频 60 帧密集抽帧 |

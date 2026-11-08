@@ -13,14 +13,15 @@ struct AnchorApp: App {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let timers = TimerManager.shared
     private let settings = AppSettings.shared
     private let bridge = WidgetBridge()
     private var widget: WidgetWindowController?
-    private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var historyWindow: NSWindow?
+    /// 右键菜单挂在 widget 窗口上（不再用菜单栏图标入口）
+    private var widgetMenu: NSMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -30,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bridge.openHistory = { [weak self] in self?.openHistory() }
         widget?.show()
 
-        setupStatusItem()
+        installWidgetContextMenu()
         timers.start()
         warmUp()
         // 调试开关：便于在设计校验时直接打开设置窗口截图
@@ -52,23 +53,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timers.stop()
     }
 
-    // MARK: 菜单栏（对标 DeskMinderStatusItem / ToggleWidgetFromMenuBar）
+    // MARK: 右键菜单（对标 DeskMinder 的右键入口，取代菜单栏图标）
 
-    private func setupStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem?.button?.image = NSImage(systemSymbolName: "timer.circle.fill",
-                                             accessibilityDescription: "Anchor")
-        statusItem?.button?.toolTip = "Anchor"
-
+    /// 菜单挂在 widget 窗口上，右键即弹出。
+    /// 用系统 NSMenu —— macOS 26 起系统菜单本身就是 Liquid Glass 材质，
+    /// 自绘反而会退化成旧样式。
+    private func installWidgetContextMenu() {
+        guard let widget else { return }
         let menu = NSMenu()
-        addItem(menu, "Show / Hide Widget", #selector(toggleWidget), "t")
-        addItem(menu, "New Reminder", #selector(newReminder), "n")
+        menu.delegate = self
+        menu.autoenablesItems = false
+        widgetMenu = menu
+        widget.panel.contentView?.menu = menu
+        widget.contextMenu = { [weak self] in self?.widgetMenu }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+
+        addItem(menu, "Settings", #selector(openSettingsAction), "")
+        addItem(menu, "History", #selector(openHistoryAction), "")
+
+        // 剩余额度是说明性文字，不可点（对标 "You have 0 reminders left"）
+        let quota = settings.isPro
+            ? "PRO — unlimited reminders"
+            : "You have \(max(0, DMDesign.freeTimerLimit - timers.active.count)) reminders left"
+        let quotaItem = NSMenuItem(title: quota, action: nil, keyEquivalent: "")
+        quotaItem.isEnabled = false
+        menu.addItem(quotaItem)
+
         menu.addItem(.separator())
-        addItem(menu, "Settings…", #selector(openSettingsAction), ",")
-        addItem(menu, "All History", #selector(openHistoryAction), "h")
+
+        let onDesktop = NSMenuItem(title: "Always on Desktop",
+                                   action: #selector(toggleAlwaysOnDesktop),
+                                   keyEquivalent: "")
+        onDesktop.target = self
+        onDesktop.state = settings.alwaysOnDesktop ? .on : .off
+        menu.addItem(onDesktop)
+
         menu.addItem(.separator())
-        addItem(menu, "Quit Anchor", #selector(quit), "q")
-        statusItem?.menu = menu
+        addItem(menu, "Quit", #selector(quit), "q")
     }
 
     private func addItem(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String) {
@@ -77,11 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(item)
     }
 
-    @objc private func toggleWidget() { widget?.toggle() }
-
-    @objc private func newReminder() {
-        widget?.show()
-        timers.createDefault()
+    @objc private func toggleAlwaysOnDesktop() {
+        settings.alwaysOnDesktop.toggle()
     }
 
     @objc private func openSettingsAction() { openSettings() }
@@ -92,22 +113,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: 独立窗口
 
+    /// Liquid Glass 窗口：`NSGlassEffectView` 作为窗口内容根，标题栏透明、
+    /// 窗口自身不绘制背景——完全交给系统的玻璃材质（macOS 26 起的官方外观）。
+    private func makeGlassWindow(size: NSSize) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable,
+                                          .fullSizeContentView],
+                              backing: .buffered,
+                              defer: false)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        window.titlebarSeparatorStyle = .none
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.center()
+
+        let glass = NSGlassEffectView()
+        glass.style = .regular
+        glass.cornerRadius = 0            // 圆角交给窗口自身的遮罩
+        // 玻璃本身很透，背后如果是花哨的窗口内容会顶上文字；
+        // 用一层低透明度的窗口背景色「压底」，这是系统玻璃面板的常见做法。
+        glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.10)
+        glass.autoresizingMask = [.width, .height]
+        window.contentView = glass
+        return window
+    }
+
+    /// 把 SwiftUI 内容放进玻璃窗口的 contentView 区域
+    private func host<V: View>(_ view: V, in window: NSWindow, size: NSSize) {
+        guard let glass = window.contentView as? NSGlassEffectView else { return }
+        let hosting = NSHostingView(rootView: view)
+        // 全尺寸内容视图：填满玻璃（含标题栏区域），SwiftUI 内部自己留标题栏高度
+        hosting.frame = glass.bounds
+        hosting.autoresizingMask = [.width, .height]
+        // 内容自身要透明，否则会把玻璃盖住
+        hosting.wantsLayer = true
+        glass.contentView = hosting
+    }
+
     private func openSettings() {
         if settingsWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0,
-                                                      width: DMDesign.settingsSize.width,
-                                                      height: DMDesign.settingsSize.height),
-                                  styleMask: [.titled, .closable, .fullSizeContentView],
-                                  backing: .buffered,
-                                  defer: false)
+            let size = DMDesign.settingsSize
+            let window = makeGlassWindow(size: size)
             window.title = "Settings"
-            window.isReleasedWhenClosed = false
-            window.center()
-            window.contentView = NSHostingView(
-                rootView: SettingsRootView()
+            host(SettingsRootView()
                     .environmentObject(timers)
-                    .environmentObject(settings)
-            )
+                    .environmentObject(settings),
+                 in: window, size: size)
             settingsWindow = window
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
@@ -116,18 +170,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openHistory() {
         if historyWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 360),
-                                  styleMask: [.titled, .closable, .fullSizeContentView],
-                                  backing: .buffered,
-                                  defer: false)
-            window.title = "All History"
-            window.isReleasedWhenClosed = false
-            window.center()
-            window.contentView = NSHostingView(
-                rootView: HistoryWindowView()
+            let size = CGSize(width: 560, height: 460)
+            let window = makeGlassWindow(size: size)
+            window.title = "History"
+            host(HistoryWindowView()
                     .environmentObject(timers)
-                    .environmentObject(settings)
-            )
+                    .environmentObject(settings),
+                 in: window, size: size)
             historyWindow = window
         }
         historyWindow?.makeKeyAndOrderFront(nil)

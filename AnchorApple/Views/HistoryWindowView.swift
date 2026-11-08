@@ -1,46 +1,158 @@
 import SwiftUI
 
-/// 菜单栏里 All History 对应的独立窗口（对标 HistoryView / Delete All History）。
+/// History 窗口（对标 DeskMinder 的 History 视图：标题 + 三段筛选 + 搜索框 + 空状态）。
+/// 视觉走 macOS 26 Liquid Glass：背景由窗口的 `NSGlassEffectView` 提供，
+/// 这里只用系统控件 + 半透明材质分层，不再自绘灰底。
 struct HistoryWindowView: View {
     @EnvironmentObject var timers: TimerManager
     @EnvironmentObject var settings: AppSettings
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("All History").font(.headline)
-                Spacer()
-                Button("Delete All History", role: .destructive) { timers.clearHistory() }
-                    .disabled(timers.history.isEmpty)
+    @State private var filter: Filter = .all
+    @State private var query = ""
+    @State private var hoveredID: UUID?
+
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "All History"
+        case tasks = "Tasks"
+        case reminders = "Reminders"
+        var id: String { rawValue }
+    }
+
+    private var items: [TimerReminder] {
+        timers.history.filter { item in
+            let modeOK: Bool
+            switch filter {
+            case .all: modeOK = true
+            case .tasks: modeOK = item.mode == .task
+            case .reminders: modeOK = item.mode == .reminder
             }
-            if timers.history.isEmpty {
-                Spacer()
-                HStack {
-                    Spacer()
-                    Text("All your timers will appear here")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                Spacer()
+            let textOK = query.isEmpty || item.title.localizedCaseInsensitiveContains(query)
+            return modeOK && textOK
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            searchField
+            Divider().opacity(0.45)
+
+            if items.isEmpty {
+                emptyState
             } else {
-                List(timers.history) { item in
-                    HStack {
-                        Image(systemName: item.mode == .task ? "checkmark.circle" : "bell")
+                list
+            }
+        }
+        .frame(minWidth: 480, minHeight: 380)
+        .background(Color.clear)
+    }
+
+    // MARK: 顶部
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            Text("History")
+                .font(.system(size: 22, weight: .bold))
+
+            Spacer(minLength: 8)
+
+            Picker("", selection: $filter) {
+                ForEach(Filter.allCases) { item in
+                    Text(item.rawValue).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 300)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 2)
+        .padding(.bottom, 12)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+            TextField("Search...", text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(.thinMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1))
+        )
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+    }
+
+    // MARK: 空状态 / 列表
+
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            Spacer()
+            Image(systemName: "clock")
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(filter == .all ? "No timers" : "No \(filter.rawValue.lowercased())")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text("All your timers will appear here")
+                .font(.system(size: 13))
+                .foregroundStyle(.tertiary)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var list: some View {
+        ScrollView {
+            LazyVStack(spacing: 6) {
+                ForEach(items) { item in
+                    HStack(spacing: 10) {
+                        Image(systemName: item.mode == .task ? "checkmark.circle" : "clock")
+                            .font(.system(size: 14))
                             .foregroundStyle(.secondary)
-                        VStack(alignment: .leading) {
-                            Text(item.title).lineLimit(1)
+                            .frame(width: 18)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title.isEmpty ? "Untitled" : item.title)
+                                .font(.system(size: 13))
+                                .lineLimit(1)
                             Text(item.completedAt ?? item.createdAt, style: .date)
-                                .font(.caption)
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Text(TimerReminder.mmss(item.duration))
-                            .font(.caption.monospaced())
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(hoveredID == item.id ? Color.primary.opacity(0.06) : Color.clear)
+                    )
+                    .onHover { inside in
+                        hoveredID = inside ? item.id : (hoveredID == item.id ? nil : hoveredID)
                     }
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
-        .padding(14)
-        .frame(width: 460, height: 360)
     }
 }
