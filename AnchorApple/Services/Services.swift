@@ -1,0 +1,157 @@
+import Foundation
+import AppKit
+import AVFAudio
+import QuartzCore
+import UserNotifications
+
+// MARK: - 通知（对标 NotificationPanel / UNUserNotificationCenter）
+
+@MainActor
+final class NotificationService {
+    static let shared = NotificationService()
+    private var authorized = false
+
+    func requestIfNeeded() async {
+        do {
+            authorized = try await UNUserNotificationCenter.current()
+                .requestAuthorization(options: [.alert, .sound, .badge])
+        } catch {
+            authorized = false
+        }
+    }
+
+    func schedule(timer: TimerReminder, sound: Bool) {
+        // 首次创建定时器时才请求授权，避免启动即弹系统权限框
+        Task { @MainActor in
+            if !self.authorized { await self.requestIfNeeded() }
+            guard self.authorized else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "DeskMinder Timer"
+            content.body = timer.title
+            content.categoryIdentifier = "DESKMINDER_REMINDER"
+            if sound { content.sound = .default }
+            let interval = max(1, timer.fireDate.timeIntervalSinceNow)
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+            let request = UNNotificationRequest(identifier: timer.id.uuidString, content: content, trigger: trigger)
+            try? await UNUserNotificationCenter.current().add(request)
+        }
+    }
+
+    func fire(timer: TimerReminder, sound: Bool) {
+        guard authorized else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Timer finished"
+        content.body = timer.title
+        if sound { content.sound = .default }
+        let request = UNNotificationRequest(identifier: "\(timer.id.uuidString)-fired",
+                                             content: content,
+                                             trigger: nil)
+        Task { try? await UNUserNotificationCenter.current().add(request) }
+    }
+
+    func cancel(id: UUID) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id.uuidString])
+    }
+}
+
+// MARK: - 音效（对标 FocusSoundManager / SoundTabButton 与 bundle 内三段音效）
+
+@MainActor
+final class SoundManager {
+    static let shared = SoundManager()
+
+    enum Sound: String {
+        case drag
+        case pong
+        case notification
+        case focus
+    }
+
+    private var players: [String: AVAudioPlayer] = [:]
+    /// 拉伸滴声播放器池：每跨 1 分钟滴一次，轮转复用，避免每次同步解码阻塞主线程
+    private var tickPlayers: [AVAudioPlayer] = []
+    private var tickIndex = 0
+    private var lastTickTime: TimeInterval = 0
+    /// 对标 _lastPlayTime：拖得再快也按音效实际时长(0.066s)节流，防止叠成一团噪音
+    private let tickMinInterval: TimeInterval = 0.045
+
+    /// 启动期预解码：避免首次点击时同步 AVAudioPlayer 初始化阻塞动画首帧
+    func warmUp() {
+        for (name, ext) in [("drag-sound", "aiff"), ("Pong", "aiff"), ("Funky", "m4a")] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: ext),
+                  let player = try? AVAudioPlayer(contentsOf: url) else { continue }
+            player.prepareToPlay()
+            players["warm_\(name)"] = player
+        }
+        guard let url = Bundle.main.url(forResource: "drag-sound", withExtension: "aiff") else { return }
+        for _ in 0..<4 {
+            guard let p = try? AVAudioPlayer(contentsOf: url) else { continue }
+            p.prepareToPlay()
+            tickPlayers.append(p)
+        }
+    }
+
+    /// 拉伸逐格滴声。对标二进制里的 _lastPlayedMinutes / _lastPlayTime：
+    /// 分钟数每变化一格触发一次，并做时间节流；音效是 0.066s 的 drag-sound.aiff。
+    /// 与触觉反馈同属设置项 "Audio-Haptic Experiences"。
+    func playStretchTick() {
+        let now = CACurrentMediaTime()
+        guard now - lastTickTime >= tickMinInterval else { return }
+        lastTickTime = now
+        guard !tickPlayers.isEmpty else { return }
+        let p = tickPlayers[tickIndex % tickPlayers.count]
+        tickIndex += 1
+        p.currentTime = 0
+        p.play()
+    }
+
+    func play(_ sound: Sound) {
+        let resource: (String, String)
+        switch sound {
+        case .drag: resource = ("drag-sound", "aiff")
+        case .pong: resource = ("Pong", "aiff")
+        case .notification: resource = ("Funky", "m4a")
+        case .focus: resource = ("Funky", "m4a")
+        }
+        // 优先复用预热好的播放器，避免同步解码
+        if let warm = players["warm_\(resource.0)"] {
+            warm.currentTime = 0
+            warm.play()
+            return
+        }
+        guard let url = Bundle.main.url(forResource: resource.0, withExtension: resource.1) else { return }
+        guard let player = try? AVAudioPlayer(contentsOf: url) else { return }
+        players[sound.rawValue] = player
+        player.play()
+    }
+}
+
+// MARK: - 触觉反馈（对标 "Adds tactile feedback ... while stretching the widget"）
+
+enum HapticsService {
+    static func tick() {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    static func impact() {
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+    }
+}
+
+// MARK: - Apple Reminders 同步
+//
+// 对标 DeskMinder 的 CreateAppleReminder / fetchReminders / deleteReminderFromAppleReminders，
+// 但它需要 `com.apple.security.personal-information.calendars` entitlement +
+// NSRemindersUsageDescription，且当前工程开启 App Sandbox。
+// 这里保留完整开关与状态反馈，接入 EventKit 前先显式提示，避免静默失败。
+@MainActor
+final class RemindersSyncService {
+    static let shared = RemindersSyncService()
+    var status: String = "未启用"
+
+    func setEnabled(_ enabled: Bool) {
+        status = enabled
+            ? "需配置 calendars entitlement 后接入 EventKit"
+            : "未启用"
+    }
+}

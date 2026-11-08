@@ -1,0 +1,127 @@
+import SwiftUI
+import AppKit
+
+/// DeskMinder 2.1.1 (build 65) 实测设计规格
+///
+/// 取证：CGWindowListCopyWindowInfo 窗口几何 / screencapture -l 逐点像素 /
+/// 从 Assets.car 抠出 onboarding 视频抽帧 / CGEvent 触发真实交互 /
+/// 逐帧录制展开动画 / 真实设置窗口截图 / otool + strings 解析实现。
+enum DMDesign {
+
+    // MARK: 悬浮按钮（收起态）
+
+    static let widgetSize = CGSize(width: 42, height: 36)
+    static let widgetCornerRadius: CGFloat = 16
+    /// 实测主体色 deviceRGB 0.0516，alpha 1.0（完全不透明近纯黑）
+    static let widgetFill = Color(red: 12.0 / 255, green: 12.0 / 255, blue: 12.0 / 255)
+    /// 放大对比：对标「+」更细、略大
+    static let plusSize: CGFloat = 15
+    static let plusWeight: Font.Weight = .light
+
+    static let shadowColor = Color.black.opacity(0.30)
+    static let shadowRadius: CGFloat = 6
+    static let shadowY: CGFloat = 2
+
+    // MARK: 容器窗口
+
+    static let containerSize = CGSize(width: 800, height: 106)
+    static let windowLevel = NSWindow.Level(rawValue: 8)
+    static let launchTopGap: CGFloat = 49
+    static let dragTopGap: CGFloat = 34
+
+    // MARK: 运行态 / 编辑态
+
+    /// 6x 放大：对标「×」是四角圆弧明显的圆角方形，比收起态按钮更方
+    static let closeSize = CGSize(width: 40, height: 34)
+    static let closeCornerRadius: CGFloat = 13
+    static let pillHeight: CGFloat = 36
+    static let pillWidthRunning: CGFloat = 140
+    static let pillWidthEditing: CGFloat = 198
+    static let elementGap: CGFloat = 11.5
+    /// 对标描边更细
+    static let pillStroke = Color.white.opacity(0.16)
+    static let ringDiameter: CGFloat = 24
+
+    /// 关键：对标是 NSVisualEffectView(.behindWindow)，会混合窗口后方内容。
+    /// 实测（真实桌面、白色窗口上方）胶囊呈 0.744 灰；而 screencapture -l 的
+    /// 窗口自身渲染是 0.05 近黑（无后方内容时系统 fallback）。
+    /// 因此不能叠不透明 tint 层去凑窗口图的 0.05，否则真实桌面上会变成死黑块。
+    /// 沿胶囊中线逐点实测：白底上对标恒为 0.476（说明有一层半透明深色 tint
+    /// 主导，不是纯材质混合）；去掉 tint 时我方为 0.69。
+    /// 两点实测标定：tint 0 -> 0.696、tint 0.32 -> 0.515，
+    /// 线性外推命中 0.476 需 a ≈ 0.39。对应二进制里的 baseGlassTintAlpha。
+    static let glassTintAlpha: CGFloat = 0.39
+    static let glassOverlayAlpha: CGFloat = 0.0
+    /// 对标有明显、扩散更宽的柔和投影
+    static let glassShadow: Color = .black.opacity(0.55)
+    static let glassShadowRadius: CGFloat = 18
+    static let glassShadowY: CGFloat = 6
+
+    /// 6x 放大实测：细描边圆 + 一根指向左上(10:30)的粗短圆头指针，无第二根针
+    static let clockSize: CGFloat = 17
+    static let clockLineWidth: CGFloat = 1
+    static let clockHandWidth: CGFloat = 2
+    /// 对标「|||」更粗、更短、偏灰（约 0.65 白），不是纯白细线
+    static let handleBarWidth: CGFloat = 2.5
+    static let handleBarHeight: CGFloat = 11
+    static let handleBarSpacing: CGFloat = 3
+    static let handleBarOpacity: Double = 0.65
+    /// 对标「1 min」是细字重小字，不是 medium 大字
+    static let minuteTextSize: CGFloat = 11.5
+
+    // MARK: 拉伸 / RubberShape（单次不松手手势逐帧实测）
+
+    /// minutes = clamp(1, 99, base + dx / 6.8)。逐帧 OCR 验证：
+    /// dx 95/140/195/260/340/430/520 -> 15/22/30/39/51/64/77 min，全中。
+    static let stretchPointsPerMinute: CGFloat = 6.8
+    static let stretchMinMinutes = 1
+    static let stretchMaxMinutes = 99
+    /// 胶囊宽度 = base + 0.48*dx（pt）。两端各外扩 0.24*dx，HStack 居中。
+    /// dx 350 -> 宽 308pt(616px)，实测 614px。
+    static let stretchWidthFactor: CGFloat = 0.48
+    /// 中间收窄比例 = dx / 1100，饱和在 0.31（中间高 25pt / 原 36pt）
+    static let stretchPinchDivisor: CGFloat = 1100
+    static let stretchMaxPinch: CGFloat = 0.31
+    /// 空间足够时才显示「· HH:MM」到期时刻
+    static let stretchSubtitleMinWidth: CGFloat = 190
+    /// 松手回弹：形变瞬间归零，宽度 spring 到编辑态宽度
+    static let stretchReleaseAnimation = Animation.spring(response: 0.32, dampingFraction: 0.78)
+
+    // MARK: 关闭 / 提交 / 进度圆环（逐帧实测）
+
+    /// 点「×」：胶囊 0~100ms 收缩消失，按钮同时从 -71pt 平滑移回中心，
+    /// 272ms 到位、过冲 2px、~500ms 收敛。胶囊收缩比按钮快约 2.7 倍。
+    static let closeAnimation = Animation.timingCurve(0.25, 1.15, 0.35, 1, duration: 0.52)
+    static let closeTravel: CGFloat = 71
+    /// 编辑态时间块（图标 + N min）与标题区之间的内嵌圆角块
+    static let timeBlockWidth: CGFloat = 84
+    static let timeBlockCornerRadius: CGFloat = 16
+    /// 提交后的白色进度圆环
+    static let countdownRingSize: CGFloat = 34
+    static let countdownRingLineWidth: CGFloat = 3
+
+    static let accent = Color(red: 0.30, green: 0.72, blue: 0.40)
+
+    // MARK: 设置窗口（真实截图 550x532pt）
+
+    static let settingsSize = CGSize(width: 550, height: 532)
+    static let settingsBackground = Color(red: 0.93, green: 0.93, blue: 0.94)
+    static let settingsSelection = Color.accentColor.opacity(0.14)
+
+    // MARK: 动效（逐帧曲线：47ms 启动 / 279ms 峰值 / 453ms 收敛 / 过冲 10.8%）
+
+    static let expandAnimation = Animation.timingCurve(0.34, 1.62, 0.64, 1, duration: 0.40)
+    static let collapseAnimation = Animation.timingCurve(0.34, 1.56, 0.64, 1, duration: 0.34)
+    static let pressScale: CGFloat = 0.93
+
+    static let freeTimerLimit = 5
+}
+
+/// 对标 DeskMinder 内部的 baseGlassTintAlpha / baseGlassOverlayAlpha 分层模型。
+enum DMGlass {
+    static let baseGlassTintAlpha: CGFloat = DMDesign.glassTintAlpha
+    static let baseGlassOverlayAlpha: CGFloat = 0.06
+    static let activeWindowCompensationAlpha: CGFloat = 0.04
+    static let buttonCornerRadius: CGFloat = DMDesign.widgetCornerRadius
+    static let dynamicRadius: CGFloat = DMDesign.pillHeight / 2
+}

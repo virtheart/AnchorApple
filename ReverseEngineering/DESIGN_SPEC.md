@@ -1,0 +1,307 @@
+# DeskMinder 2.1.1 (build 65) 逆向设计规格 · 声明式参数表
+
+> **技术事实**：DeskMinder 是原生 macOS 应用（AppKit + SwiftUI，`NSVisualEffectView` / `NSPanel`），
+> 二进制里**没有 HTML/CSS**。本文档把逐帧实测出的 UI 参数用「CSS 风格声明」表达，
+> 目的是让每个颜色、尺寸、材质、状态、动画都能被逐项核查和移植，等价于逆向一个前端页面的设计系统。
+>
+> 取证时间：2026-11-08。所有数值来自运行时窗口几何、窗口 backing store 像素、
+> `Assets.car` 内 onboarding 视频抽帧、CGEvent 真实交互逐帧录制，而非视觉猜测。
+
+---
+
+## 0. 取证链路（可复现）
+
+| 手段 | 命令 / API | 拿到什么 |
+|---|---|---|
+| 二进制类型与键 | `strings` + `swift-demangle` + `otool -o` | `VisualEffectBlur`、`RubberShape`、`baseGlassTintAlpha`、`hideAnimationDuration`、`NSAnimationContext` / `setDuration:` / `setTimingFunction:` |
+| 窗口几何 | `CGWindowListCopyWindowInfo([.optionAll])` | 容器 800×106pt、`CGWindowLayer 8`、隐藏的设置页窗口 |
+| 像素测量 | `NSBitmapImageRep.colorAt` 逐点扫描 | 颜色、包围盒、圆角曲线、阴影衰减、中间收窄量 |
+| 真实界面 | 从 `Assets.car` 按 MP4 box 结构抠出 onboarding 视频并抽帧 | 拉伸态、多定时器、圆形分钟指示器 |
+| 交互触发 | `CGEvent(mouseEventSource:...)` post down/dragged/up | 展开、编辑、拉伸全过程 |
+| 逐帧录制 | `dlsym(dlopen(nil,...), "CGWindowListCreateImage")` 绕过 macOS 27 SDK 的编译期禁用 | 动画曲线、形变曲线、OCR 分钟数 |
+| 文字读数 | Vision `VNRecognizeTextRequest` | `N min` / `· HH:MM` 随位移的变化 |
+
+---
+
+## 1. 设计 Token（等价 `:root`）
+
+```css
+:root {
+  /* 容器 / 层级 */
+  --widget-container-w: 800pt;
+  --widget-container-h: 106pt;
+  --window-level: 8;              /* CGWindowLayer, 浮于普通窗口之上 */
+  --launch-top-gap: 49pt;
+  --drag-top-gap: 34pt;
+
+  /* 收起态「+」按钮 —— 纯色不透明 squircle */
+  --idle-size: 42pt 36pt;
+  --idle-radius: 16pt;
+  --idle-fill: rgb(13, 13, 13);   /* deviceRGB 0.0516, alpha 1.0 */
+  --idle-plus-size: 15pt;
+  --idle-plus-weight: 300;        /* light */
+  --idle-plus-color: #ffffff;
+  --idle-shadow: 0 2pt 6pt rgba(0,0,0,.30);
+
+  /* 玻璃 —— 真实桌面合成下测得 */
+  --glass-material: hudWindow;    /* NSVisualEffectView.Material */
+  --glass-blend: behindWindow;    /* 会混合窗口后方内容，不是纯色 */
+  --glass-tint-alpha: 0.39;       /* baseGlassTintAlpha，逐点标定 */
+  --glass-overlay-alpha: 0.0;
+  --glass-on-white: 0.476;        /* 白底上的稳定灰度；我方 0.474 */
+  --glass-fallback-no-backdrop: 0.05; /* screencapture -l 的孤立渲染，日常不可见 */
+  --glass-stroke: rgba(255,255,255,.16);
+  --glass-stroke-w: 1pt;
+  --glass-shadow: 0 6pt 18pt rgba(0,0,0,.55);
+
+  /* 运行态 */
+  --close-size: 40pt 34pt;
+  --close-radius: 13pt;
+  --pill-h: 36pt;
+  --pill-w-running: 140pt;
+  --pill-w-editing: 198pt;        /* 两位数分钟数时 208pt */
+  --pill-w-stretch: calc(var(--pill-w-running) + 0.48 * var(--drag-dx));
+  --element-gap: 11.5pt;
+  --pill-padding-x: 10pt;
+
+  /* 图标（6× 放大实测） */
+  --clock-size: 17pt;
+  --clock-ring-w: 1pt;
+  --clock-ring-color: rgba(255,255,255,.45);
+  --clock-hand-w: 2pt;            /* 单根粗短圆头指针，指向左上 10:30 */
+  --clock-hand-color: rgba(255,255,255,.55);
+  --minute-font-size: 11.5pt;
+  --minute-font-weight: 400;      /* regular，不是 medium/bold */
+  --handle-bar-w: 2.5pt;
+  --handle-bar-h: 11pt;
+  --handle-bar-gap: 3pt;
+  --handle-bar-color: rgba(255,255,255,.65);
+  --stretch-ring-d: 24pt;         /* 拖拽时胶囊上方的圆形分钟指示器 */
+
+  /* 设置窗口（真实 Shortcuts 页截图） */
+  --settings-size: 550pt 532pt;
+  --settings-bg: rgb(237, 237, 240);
+  --settings-selection: accentColor / 14%;
+}
+```
+
+---
+
+## 2. 组件规格
+
+### 悬浮容器
+- `NSPanel`，borderless、透明背景、`isOpaque = false`、`canBecomeKey = true`、`canBecomeMain = false`。
+- 恒为 **800×106pt，全程不 resize**；所有状态变化都是这个透明容器内部视图的几何变化。
+
+### 收起态
+- 42×36pt 近纯黑 squircle（r16），白色细线「+」，柔和外阴影。
+- **不透明纯色**，不是玻璃：真实桌面与窗口图下都是 0.052。
+
+### 运行态
+- 水平排布：`× (40×34)` — `11.5pt` — `胶囊 (36 高)`，整体在容器中**居中**。
+- 胶囊内容：细描边时钟圈 + `N min` + （空间够时）`· HH:MM` + `Spacer` + `|||`。
+- `· HH:MM` 是**到期时刻**，不是已过/剩余秒数。逐帧 OCR：`22min→18:50`、`77min→19:46`。
+- 空间不够时省略副标题（12 min 不显示，25 min 显示，阈值约 190pt 宽）。
+
+### 元素间距（用户截图纠错，真机像素复核）
+- **所有相邻元素之间恒为 `11.5pt`**：`+ / × ↔ 圆环 ↔ 圆环 ↔ 胶囊`。
+  对标提交态截图（用户贴的 `840fcad0`）与多任务截图（`70c31cf0`）中，
+  按钮右缘到圆环左缘、圆环之间都有约 11pt 的间隙。
+- 只有「**胶囊前方**」的间距随展开进度 `e` 从 0 长到 11.5pt（展开动画需要），
+  其余间距是常量，不能乘 `pillFactor`。
+- 曾经的 bug：`HStack(spacing: elementGap * pillFactor)` 在无草稿时 `e=0`，
+  间距被乘成 0，`+` 与已提交圆环贴死（用户截图 `5fe1231c`）。
+  修法：`HStack(spacing: 0)` + 圆环 `.padding(.leading, 11.5)` +
+  胶囊 `.padding(.leading, 11.5 * pillFactor)`。
+- 修复后窗口 2x 像素实测：`713-796`（+）→ `817-890`（圆环），空隙 21px ≈ 10.5pt。
+
+### 编辑态
+- 点时钟圈进入：胶囊变 198pt（两位数 208pt），显示 `1 min` + `Reminder...` 输入框 + 右侧灰色圆形「↑」提交钮。
+- **编辑态没有 `|||`**，因此松手进编辑态后必须先退出才能再次拉伸。
+
+### 设置窗口
+- 550×532pt，6 个 Tab（General / Widget / Notifications / Focus / Shortcuts / About），
+  图标在上文字在下、选中态浅蓝底；Shortcuts 页含 `Record Shortcut` 胶囊按钮与 5/10/15/25 min 快捷项。
+- 仅 Shortcuts 页有真实截图证据，其余 5 页按功能名重建。
+
+---
+
+## 3. 状态机
+
+```
+        click「+」                      hover ||| → mouseDown → drag → mouseUp
+ idle ───────────────► running ─────────────────────────────────────► editing
+  ▲                       │  ▲                                            │
+  │  click「×」/ 到期      │  │  退出编辑（点时钟圈 / 提交标题）             │
+  └───────────────────────┘  └────────────────────────────────────────────┘
+```
+
+| 事件 | 行为 |
+|---|---|
+| 点「+」 | **直接创建 1 分钟定时器**（不是弹创建面板） |
+| 展开动画 | `×` 从中心向左飞、胶囊从 0 展开并过冲回弹 |
+| 点时钟圈 | 进入编辑态，胶囊宽度 140→198pt |
+| hover `|||` | 光标 → 小手（openHand） |
+| 按下 `|||` | 光标 → 捏住（closedHand），进入连续拉伸手势 |
+| 松手 | 提交分钟数、形变瞬间归零、宽度 spring 回弹、**自动进入编辑态** |
+| 点「×」 | 删除定时器，收起 |
+
+---
+
+## 3.5 完整状态机 / 模式切换 / 关闭动画（引导视频 60 帧 + 真机逐帧）
+
+### 状态
+
+| 状态 | 显示 | 证据 |
+|---|---|---|
+| idle | 「+」居中（42×36pt） | 视频 f000、真机 00_idle |
+| draft | 「×」+ 胶囊（时间块 + `N min` + `\|\|\|`） | 视频 f003、真机 01_created |
+| stretching | 骨头形胶囊 + 上方圆形分钟指示器 | 视频 f006、逐帧 OCR |
+| editing | 「×」+ 胶囊（时间块 + 标题输入 + 灰色圆形「↑」） | 视频 f008、真机 02 |
+| submitted | 胶囊消失、「×」变回「+」、白色进度圆环 | 视频 f017 / f047、用户图 4 |
+| multiple | 「+」+ 多个圆环；点 + 再建则「×」+ 圆环们 + 新胶囊 | 视频 f024、用户图 5 |
+
+### 模式切换（用户描述 + 真机逐帧确认）
+
+- 点**时间块**（内嵌圆角块：图标 + `N min`）进入编辑态，右侧出现标题输入与「↑」。
+- 编辑态里点**圆圈图标**在 **Reminder**（细线时钟 / `Reminder...`）与
+  **Task**（圆圈内对勾 / `Task...`）之间切换；真机连点两次的截图逐项确认。
+- 再点时间块文字会进入**时长数字编辑**，上方浮出到期时刻气泡（视频 f034~f038）。
+- 标题逐字输入时**胶囊宽度随内容增长**（视频 f011→f014），不是固定宽度。
+- `· HH:MM` 再次确认为**到期时刻**：视频录制时约 23:33，
+  `24 min · 23:57`、`30 min · 00:03`（跨午夜）全部吻合。
+
+### 提交 / 多任务
+
+- 回车或点「↑」→ 提交草稿：胶囊消失、`×` 变回 `+`、出现**白色粗描边进度圆环**
+  （内深色圆 + 剩余分钟数，顶部缺口表示已消耗比例，直径 34pt、线宽 3pt）。
+- 点「+」再建：已有圆环保留，重新出现 `×` + 圆环们 + 新胶囊。
+- hover 圆环显示 `标题 · 剩余时间` tooltip，右上角小 `×` 可删除；最后一个消失后回到纯 idle。
+
+### 点「×」关闭动画（34 帧逐帧录制）
+
+| 时间 | 对标实测 |
+|---|---|
+| 0ms | `× 616-694` + 胶囊 `722-992`（已开始收缩） |
+| 63ms | `× 659-739` + 胶囊 `803-999`（宽 197px） |
+| 101ms | **胶囊已消失**，只剩 `× 690-772` |
+| 166ms | `× 735-817` 继续右移 |
+| 272ms | `× 758-840` 回到中心，位移 +71pt |
+| 305ms | `760-842` 过冲 2px |
+| 501ms | `758-841` 收敛 |
+
+- 即「**右边先消失、圆按钮随后移回中心**」，两者同时进行但胶囊快约 2.7 倍。
+- 复刻用**同一套几何**实现：`HStack` 居中 + 胶囊宽度 / spacing 随 progress 收缩，
+  布局自动把按钮从中心左侧 71pt 推回中心，无需手写字形位移动画。
+  实测复刻：胶囊 ~129ms 消失、按钮 ~330ms 到位（对标 101 / 272ms）。
+- 曲线 `timingCurve(0.25, 1.15, 0.35, 1, duration: 0.52)`。
+
+---
+
+## 4. 拉伸交互（本轮重点，单次不松手手势）
+
+> **手势模型**：`mouseDown` → 连续 `mouseDragged` → `mouseUp` 提交。
+> **中途松手即完成选择**，不能停下来再继续；这是「左拉录不到」的根本原因。
+
+| 项 | 规格 |
+|---|---|
+| 位移基准 | 相对**按下瞬间**的水平位移 `dx`（pt，全局鼠标坐标） |
+| 分钟数 | `clamp(1, 99, base + round(dx / 6.8))` |
+| 胶囊宽度 | `base + 0.48 · dx`（pt），HStack 居中 → 两端各外扩 `0.24 · dx`，`×` 同步左移 |
+| 中间收窄 | `pinch = min(0.31, dx / 1100)`；中间每侧内收 `pinch · r`，饱和于中间高 25pt |
+| 形状 | `RubberShape`：两端保持 36pt 全高半圆，中间用三次贝塞尔平滑内凹 |
+| 负位移 | **完全无效**：不压缩、不低于 1 min、形状恒为 140pt |
+| 回程 | `dx` 回落则分钟数/宽度回落；实测有弹簧迟滞（同一 `dx` 回程比去程少约 7 min） |
+| 上方指示器 | 拖拽时浮出 24pt 圆形分钟数指示器 |
+| 边界 | 1 ~ 99 min（用户确认），`dx ≈ 666pt` 触顶 |
+| 松手回弹 | neck 瞬间归零；宽度 `397→409→418→420→417px` 收敛，约 0.35s；进入编辑态 |
+
+### 拉伸音频－触觉反馈（用户纠错，二进制取证）
+- 设置项文案：`Audio-Haptic Experiences` / "Adds tactile feedback on newer MacBook
+  trackpads **and sound while stretching the widget**." —— 触觉与声音是**同一个开关**下的两种反馈。
+- 二进制符号：`_lastPlayedMinutes`、`_lastPlayTime`、`_audioHapticExperiences`、
+  `_soundsEnabled`、`onCollapseSound`、`Ticking`、`FocusSoundManager`。
+  `_lastPlayedMinutes` 证明按「跨过一格分钟」触发；`_lastPlayTime` 证明带时间节流。
+- 音效资源：`drag-sound.aiff`（32kHz / 双声道 / **0.066 秒**极短滴声）。
+  本项目 `Sounds/drag-sound.aiff` 与对标资源 SHA-256 完全一致
+  (`2bedc76f…872b5edc`)，不是自制替代音。
+- 曾经的 bug：只在 `onEnded`（松手）播一次，拖动全程**只有震动没有声音**。
+  修法：`onChanged` 中 `minutes != lastHapticMinute` 时同时触发
+  `HapticsService.tick()` 与 `SoundManager.shared.playStretchTick()`。
+- 实现要点：4 个 `AVAudioPlayer` 预解码轮转复用（每格 `currentTime=0; play()`），
+  0.045s 最小间隔节流；避免每次同步解码阻塞主线程动画。
+- 验证：12 次拖拽位移（每次跨约 6 分钟）→ 滴声触发 **12 次**；编译通过。
+
+### 实测对照（窗口 2x 像素，逐帧 OCR）
+
+| dx (pt) | 对标 长度 / 分钟 | 复刻 长度 / 分钟 | 中间高(对标/复刻) |
+|---:|---:|---:|---:|
+| 0 | 280px / 1 | 280px / 1 | 72 / 70 |
+| 95 | 375 / 15 | 371 / 15 | 66 / 66 |
+| 195 | 472 / 30 | 467 / 30 | 58 / 60 |
+| 340 | 611 / 51 | 607 / 51 | 50 / 50 |
+| 430 | 696 / 64 | 693 / 64 | 50 / 50 |
+| 520 | 779 / 77 | 779 / 77 | 50 / 50 |
+
+### 两个实现陷阱（已修，务必保留）
+
+1. **窗口拖拽监听抢事件**：AppKit 的 local monitor 早于 SwiftUI `DragGesture` 收到 `mouseDown`。
+   若按下点在手柄热区还去移动窗口，`translation` 会彻底错乱。现在在 `mouseDown` 时用
+   `event.locationInWindow` 命中热区（x 452~500、y 28~78）+ hover 标志双重判定，直接跳过窗口拖拽。
+2. **不能用 `DragGesture.translation`**：它是视图局部坐标，而拉伸中胶囊变宽、手柄右移，
+   位移被自身几何变化抵消约 15%（dx=520 实测只拿到 ~435）。改用
+   `NSEvent.mouseLocation.x - dragStartGlobalX` 全局坐标后数值完全对齐。
+
+---
+
+## 5. 动画细节
+
+| 动画 | 模型 | 参数 |
+|---|---|---|
+| 点「+」展开 | 二进制证据 `NSAnimationContext` + `setDuration:` + `setTimingFunction:` → **固定时长 + 缓动**，不是 SwiftUI spring | `timingCurve(0.34, 1.62, 0.64, 1, duration: 0.40)` |
+| 展开实测曲线 | 逐帧 70 帧 @~16ms | 启动 47ms、峰值 279ms、收敛 453ms、过冲 10.8%（胶囊 154pt > 140pt） |
+| 复刻曲线 | 同法录制 | 峰值 273ms、收敛 442ms、过冲 11.5% |
+| 拉伸松手 | 欠阻尼 spring 回弹 | `spring(response: 0.32, dampingFraction: 0.78)`，形变瞬间归零 |
+| 冷启动 | 首次点击比后续慢 ~100ms | 预热 SF Symbols / AVAudioPlayer / `NSVisualEffectView` 后 94ms；同进程第 2 次 48ms（对标 47ms），剩余是系统级 click-to-activate |
+
+---
+
+## 6. 材质与取色基准（最容易翻车）
+
+- `screencapture -l <wid>` 抓的是窗口**脱离桌面合成**的自身渲染；
+  `NSVisualEffectView(.behindWindow)` 无后方内容可混合时 fallback 成 0.05 近黑。
+- `screencapture -x` 全屏才是用户所见：材质混合后方窗口，白底上呈稳定 **0.476**。
+- 早期把窗口图的 0.05 当目标，把 tint 调到 0.985 → 变成不透光死黑块。
+  正确标定：`tint 0 → 0.696`、`tint 0.32 → 0.515`，线性外推得 **0.39 → 0.474**。
+- 判定玻璃是否「活」：改变 widget 后方背景，颜色不随背景变就是被不透明层盖死。
+- 残留边界：孤立窗口渲染态我方 0.43 vs 对标 0.05（材质 fallback 不同），真实桌面已对齐，日常不可见。
+
+---
+
+## 7. 尚未 1:1 的部分（诚实边界）
+
+- StoreKit 真实商品、`DeskMinderSetappManager` 授权、EventKit / Apple Reminders 同步：需开发者账号与 entitlement，当前为开关/占位。
+- 全局快捷键录制、多屏 `WidgetScreenChanged`、auto-hide、`Blur screen notification`、Onboarding 视频页：缺逐帧参数或权限。
+- 设置页除 Shortcuts 外 5 个 Tab：按功能名重建，**无真实截图证据**。
+- 光标形状未能从对标直接抓到（非激活 layer-8 窗口不更新自定义光标），
+  `openHand` / `closedHand` 按用户描述实现。
+- `activeWindowCompensationAlpha` 的激活/失焦补偿曲线、回程迟滞的精确弹簧参数尚未完全拟合。
+
+---
+
+## 8. 证据文件索引
+
+| 文件 | 内容 |
+|---|---|
+| `01_visual_comparison.png` | 三态（idle/running/editing）对标 vs 复刻 |
+| `02_onboarding_frames.png` | 27 秒 onboarding 视频帧总览 |
+| `04_deskminder_onboarding.mp4` | 从 Assets.car 抠出的原始引导视频 |
+| `05_icon_zoom.png` / `11_icon_detail_fixed.png` | 图标 4×/6× 放大逐项对比 |
+| `06_animation_curve.png` | 展开动画宽度-时间曲线 |
+| `07_real_settings_shortcuts.png` / `08_our_settings_shortcuts.png` | 真实设置页与复刻 |
+| `10_why_it_changed.png` | 玻璃测量基准错误的四行原因对比 |
+| `12_stretch_comparison.png` | 拉伸态逐位移对标 vs 复刻 |
+| `13_state_machine.png` | 6 个状态（idle / 创建 / 两种编辑模式 / 提交圆环 / 多任务）对标 vs 复刻 |
+| `14_close_animation.png` | 点「×」关闭动画逐关键帧对标 vs 复刻 |
+| `15_gap_and_stretch_sound.png` | 「+」与圆环间距修复前后 + 对标参照 + 拉伸滴声规格 |
+| `vdense/`（临时） | 27s 引导视频 60 帧密集抽帧 |
