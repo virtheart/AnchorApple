@@ -350,6 +350,50 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
 
 ---
 
+## 5.6 全屏提醒 / 点击音 / 模式切换动效（用户第四轮纠错）
+
+### 到点不是"响一声"，而是铺满整屏（Blur screen notification）
+
+老实现到点只发一条系统通知 + 播一个音效。对标实际是"Full Screen Reminders"：
+
+| 项 | 实证 |
+|---|---|
+| 类型名 | `NotificationPanel` / `NotificationWindowHolder` / `NotificationContentView` / `MaskedVisualEffectBlur` |
+| 字段 | `displayDuration`、`hideAnimationDuration`、`textHideDuration`、`textHideDelay`、`maskImageName`、`_autoCloseEnabled`、`buttonHeight`、`buttonCornerRadius`、`buttonBorderWidth`、`buttonIconSize`、`buttonFontSize`、`okeyHorizontalPadding`、`snoozeHorizontalPadding`、`_showSnoozeMenu` |
+| 文案 | `REMINDER`、`TASK COM…PLETED`、`Close`、`Snooze R…`、`Extend T…` |
+| 设置 | `Notifications style` = Standard macOS / **Blur screen notification**；`Test Reminder`（测试按钮） |
+| 视觉 | 宣传图：整屏虚化 + 压暗，中间 `REMINDER` 小字 + 大标题 + `Close`（实底）/ `Snooze for 5 minutes`（描边）两个胶囊按钮 |
+
+复刻：`Views/ScreenNotificationView.swift`
+- 每块屏幕一个 `NSPanel`（`level = .screenSaver`，`canBecomeKey`），主屏放内容、副屏只放虚化；
+- 背景 `NSVisualEffectView(.underWindowBackground, .behindWindow)` **实时**虚化真实桌面
+  （不截屏、不需要屏幕录制权限，等价于对标的 MaskedVisualEffectBlur），
+  再叠 `blur(22) + scale(1.08)` 加强虚化并消掉模糊边缘的半透明带；
+- 压暗 = 黑 0.18 + 径向渐变（中心 260 → 900，边缘再压 0.45）形成柔光焦点；
+- 文案：`REMINDER` / `TASK COMPLETED`（12.5pt semibold，字距 2.6，白 55%）+ 标题 46pt bold；
+- 按钮：高 38、圆角 10、Close = 白 17% 实底、Snooze = 白 38% 描边，hover 提亮；
+- 动画：窗口 alpha 0→1（0.26s）+ 内容 10pt 上浮淡入；Esc / Close 关闭（0.22s 淡出）；
+- Snooze 直接建一个 5 分钟的同名定时器（`_showSnoozeMenu` 的菜单项留作后续）。
+- 选了 blur 样式时**不再排系统通知**，否则到点会弹两次（`NotificationService.schedule` 里直接 return）。
+
+### 点时间图标要有声音
+
+对标把点击音和触觉放在同一个开关（`_audioHapticExperiences`）里。
+`tapIcon()` 现在：触觉 `HapticsService.tick()` + `SoundManager.play(.drag)`
+（0.066s 的 `drag-sound.aiff`，与拉伸滴声同一个音源），受"播放拖拽音效"开关控制。
+
+### 图标切换有动画 + 整条胶囊有道高光扫过
+
+二进制字段 `_iconScale`、`iconRotationAngle`、`gradientBorder` 三个名字对上了这个观感：
+- 图标：时钟「缩小 0.45 + 反向旋转 -75° + 淡出」与对勾「放大 + 正向旋转 + 淡入」
+  交叉进行，`spring(response 0.34, damping 0.66)`；
+- 光扫：`LinearGradient` 高光带（白 14%→30%→14%）斜 16°，被 `RubberShape` 裁切，
+  `sweep` 从 -0.8 走到 1.9，`easeInOut 0.55s`。
+
+见 `20_fullscreen_reminder.png`、`21_mode_switch_icon_sweep.png`。
+
+---
+
 ## 6. 材质与取色基准（最容易翻车）
 
 - `screencapture -l <wid>` 抓的是窗口**脱离桌面合成**的自身渲染；
@@ -365,7 +409,7 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
 ## 7. 尚未 1:1 的部分（诚实边界）
 
 - StoreKit 真实商品、`DeskMinderSetappManager` 授权、EventKit / Apple Reminders 同步：需开发者账号与 entitlement，当前为开关/占位。
-- 全局快捷键录制、多屏 `WidgetScreenChanged`、auto-hide、`Blur screen notification`、Onboarding 视频页：缺逐帧参数或权限。
+- 全局快捷键录制、多屏 `WidgetScreenChanged`、auto-hide、Onboarding 视频页：缺逐帧参数或权限。
 - 设置页除 Shortcuts 外 5 个 Tab：按功能名重建，**无真实截图证据**。
 - 光标形状未能从对标直接抓到（非激活 layer-8 窗口不更新自定义光标），
   `openHand` / `closedHand` 按用户描述实现。
@@ -379,6 +423,12 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
   均早于 x 的 403ms 收敛，与对标 134ms / ~300ms / 534ms 同形。
 
 ---
+
+- 全屏提醒目前缺三项证据：① 对标自动关闭的秒数（字段 `displayDuration` / `_autoCloseEnabled` 存在，
+  但常量没读出来，所以复刻只支持手动 Close/Esc）；② Snooze 菜单项（`_showSnoozeMenu`）的具体时长列表，
+  复刻先固定 5 分钟；③ 多屏时内容落在哪块屏（复刻取主屏）。
+- 点时间图标的音效用的是 66ms 的 `drag-sound.aiff`（bundle 里只有 Funky / Pong / drag-sound 三段，
+  后两段是通知音），对标具体用哪段没有直接取证。
 
 ## 8. 证据文件索引
 
@@ -398,4 +448,6 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
 | `16_arc_trajectory.png` | 已有圆环时新建草稿的抛物线上凸让位，对标视频 vs 复刻逐帧 |
 | `17_arc_completes_before_rebound.png` | 弧线时序修正：归一化上凸曲线 + 两侧 x 收敛时刻线 |
 | `18_tap_targets_time_input_tooltip.png` | 点数字进时间输入（预览气泡）/ 悬停圆环提示气泡，对标 vs 复刻 |
+| `20_fullscreen_reminder.png` | 全屏虚化提醒：对标宣传图 / 复刻 Reminder / 复刻 Task 完成 |
+| `21_mode_switch_icon_sweep.png` | 模式切换的图标旋转缩放 + 胶囊光扫（慢放录制逐帧） |
 | `vdense/`（临时） | 27s 引导视频 60 帧密集抽帧 |

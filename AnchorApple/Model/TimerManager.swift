@@ -60,7 +60,18 @@ final class TimerManager: ObservableObject {
             active[index].completedAt = now
             let finished = active[index]
             history.insert(finished, at: 0)
-            NotificationService.shared.fire(timer: finished, sound: settings.playNotificationSound)
+            // 对标 "Notifications style"：Blur screen notification 铺满一屏，
+            // Standard 才走系统通知中心。
+            if settings.usesBlurScreenNotification {
+                ScreenNotificationPresenter.shared.present(timer: finished) { [weak self] minutes in
+                    guard let self else { return }
+                    _ = self.create(title: finished.title,
+                                    duration: TimeInterval(minutes * 60),
+                                    mode: finished.mode)
+                }
+            } else {
+                NotificationService.shared.fire(timer: finished, sound: settings.playNotificationSound)
+            }
             if settings.playNotificationSound { SoundManager.shared.play(.notification) }
             if settings.hapticFeedback { HapticsService.impact() }
             changed = true

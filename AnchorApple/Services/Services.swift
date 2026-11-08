@@ -21,6 +21,8 @@ final class NotificationService {
     }
 
     func schedule(timer: TimerReminder, sound: Bool) {
+        // 选了 "Blur screen notification" 就不要再排系统通知，否则到点会弹两次
+        guard !AppSettings.shared.usesBlurScreenNotification else { return }
         // 首次创建定时器时才请求授权，避免启动即弹系统权限框
         Task { @MainActor in
             if !self.authorized { await self.requestIfNeeded() }

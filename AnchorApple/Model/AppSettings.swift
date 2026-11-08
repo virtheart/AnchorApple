@@ -18,6 +18,10 @@ final class AppSettings: ObservableObject {
     @Published var hapticFeedback: Bool { didSet { save(hapticFeedback, "hapticFeedback") } }
     @Published var soundIndex: Int { didSet { save(soundIndex, "soundIndex") } }
     @Published var isPro: Bool { didSet { save(isPro, "isPro") } }
+    /// 对标设置页 "Notifications style"：0 = Standard macOS notification，
+    /// 1 = Blur screen notification（铺满一屏的虚化提醒）。默认取 1，
+    /// 因为对标宣传的就是 "Full Screen Reminders"。
+    @Published var notificationStyle: Int { didSet { save(notificationStyle, "notificationStyle") } }
 
     private let defaults = UserDefaults.standard
 
@@ -32,8 +36,11 @@ final class AppSettings: ObservableObject {
         playDragSound = AppSettings.bool("playDragSound", default: true)
         hapticFeedback = AppSettings.bool("hapticFeedback", default: true)
         soundIndex = UserDefaults.standard.object(forKey: "soundIndex") as? Int ?? 0
+        notificationStyle = UserDefaults.standard.object(forKey: "notificationStyle") as? Int ?? 1
         isPro = AppSettings.bool("isPro", default: false)
     }
+
+    var usesBlurScreenNotification: Bool { notificationStyle == 1 }
 
     private static func bool(_ key: String, default fallback: Bool) -> Bool {
         guard UserDefaults.standard.object(forKey: key) != nil else { return fallback }

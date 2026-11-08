@@ -148,7 +148,7 @@ struct SettingsRootView: View {
                 Button("Request") { Task { await NotificationService.shared.requestIfNeeded() } }
                     .buttonStyle(.bordered)
             }
-            Picker("Notifications style", selection: .constant(0)) {
+            Picker("Notifications style", selection: $settings.notificationStyle) {
                 Text("Standard macOS notification").tag(0)
                 Text("Blur screen notification").tag(1)
             }
@@ -156,8 +156,16 @@ struct SettingsRootView: View {
             toggleRow("Play notification sound", isOn: $settings.playNotificationSound)
             labeledRow("Test") {
                 Button("Show test notification") {
-                    let sample = TimerReminder(title: "This is a test notification from DeskMinder", duration: 1)
-                    NotificationService.shared.fire(timer: sample, sound: settings.playNotificationSound)
+                    let sample = TimerReminder(title: "Call Alex", duration: 1)
+                    if settings.usesBlurScreenNotification {
+                        ScreenNotificationPresenter.shared.present(timer: sample) { minutes in
+                            timers.create(title: sample.title,
+                                          duration: TimeInterval(minutes * 60),
+                                          mode: sample.mode)
+                        }
+                    } else {
+                        NotificationService.shared.fire(timer: sample, sound: settings.playNotificationSound)
+                    }
                 }
                 .buttonStyle(.bordered)
             }

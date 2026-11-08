@@ -21,6 +21,8 @@ struct GlassPill: View {
     /// 对标 `_isEditingTime` / `_timeInputText` / `_timeFieldFocused`
     @State private var isEditingTime = false
     @State private var timeInput: String = ""
+    /// 光扫进度：2 = 停在右侧（被裁掉，不可见）。切换模式时从 -0.8 扫到 1.9
+    @State private var sweep: CGFloat = 2
     @FocusState private var focused: Bool
     @FocusState private var timeFocused: Bool
     /// 胶囊刚出现的瞬间，点「+」的那次 mouseUp 会被 SwiftUI 重新命中到新出现的胶囊上，
@@ -88,6 +90,24 @@ struct GlassPill: View {
         .onAppear { appearedAt = Date() }
         .background(glass)
         .clipShape(RubberShape(pinch: pinch))
+        // 对标 gradientBorder：切模式时一道高光从左扫到右（被胶囊形状裁切）
+        .overlay {
+            GeometryReader { geo in
+                let w = geo.size.width
+                LinearGradient(colors: [.clear,
+                                        .white.opacity(0.14),
+                                        .white.opacity(0.30),
+                                        .white.opacity(0.14),
+                                        .clear],
+                               startPoint: .leading,
+                               endPoint: .trailing)
+                    .frame(width: w * 0.42, height: geo.size.height * 2)
+                    .rotationEffect(.degrees(16))
+                    .offset(x: sweep * w - w * 0.21, y: -geo.size.height * 0.5)
+            }
+            .clipShape(RubberShape(pinch: pinch))
+            .allowsHitTesting(false)
+        }
         .overlay(RubberShape(pinch: pinch).stroke(DMDesign.pillStroke, lineWidth: 1))
         // 手动输入分钟数时，胶囊上方浮出到期时刻预览（对标截图 "20:46" 气泡）。
         // 必须挂在 clipShape 之后，否则会被胶囊的圆角剪掉。
@@ -163,14 +183,20 @@ struct GlassPill: View {
         }
     }
 
-    /// 点图标：编辑态才切换 Reminder/Task，非编辑态先把编辑态打开
+    /// 点图标：编辑态才切换 Reminder/Task，非编辑态先把编辑态打开（两种都先给一声滴）
     private func tapIcon() {
+        playTapSound()
         guard bridge.isEditing else {
             bridge.isEditing = true
             onEdit()
             return
         }
         toggleMode()
+    }
+
+    /// 对标 `_audioHapticExperiences`：点击音与触觉同属一个开关
+    private func playTapSound() {
+        if AppSettings.shared.playDragSound { SoundManager.shared.play(.drag) }
     }
 
     /// 点分钟数：进入手动输入（`_shouldFocusTimeField`），而非切换模式
@@ -197,19 +223,14 @@ struct GlassPill: View {
         focused = true
     }
 
+    /// 模式图标：对标二进制里的 `_iconScale` + `iconRotationAngle` ——
+    /// 时钟 ↔ 对勾不是硬切，而是「旧图标缩小+反向旋转淡出、新图标放大+正向旋转淡入」。
     @ViewBuilder
     private var modeBadge: some View {
+        let isTask = timer.mode == .task
         ZStack {
-            Circle().stroke(Color.white.opacity(0.45), lineWidth: DMDesign.clockLineWidth)
-            if timer.mode == .task {
-                Path { p in
-                    p.move(to: CGPoint(x: 5.0, y: 8.6))
-                    p.addLine(to: CGPoint(x: 7.5, y: 11.1))
-                    p.addLine(to: CGPoint(x: 12.0, y: 5.7))
-                }
-                .stroke(Color.white.opacity(0.72),
-                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-            } else {
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.45), lineWidth: DMDesign.clockLineWidth)
                 Path { p in
                     p.move(to: CGPoint(x: 8.5, y: 8.5))
                     p.addLine(to: CGPoint(x: 5.2, y: 5.2))
@@ -218,14 +239,40 @@ struct GlassPill: View {
                         style: StrokeStyle(lineWidth: DMDesign.clockHandWidth, lineCap: .round))
                 Circle().fill(Color.white.opacity(0.55)).frame(width: 2.5, height: 2.5)
             }
+            .opacity(isTask ? 0 : 1)
+            .scaleEffect(isTask ? 0.45 : 1)
+            .rotationEffect(.degrees(isTask ? -75 : 0))
+
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.45), lineWidth: DMDesign.clockLineWidth)
+                Path { p in
+                    p.move(to: CGPoint(x: 5.0, y: 8.6))
+                    p.addLine(to: CGPoint(x: 7.5, y: 11.1))
+                    p.addLine(to: CGPoint(x: 12.0, y: 5.7))
+                }
+                .stroke(Color.white.opacity(0.72),
+                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+            }
+            .opacity(isTask ? 1 : 0)
+            .scaleEffect(isTask ? 1 : 0.45)
+            .rotationEffect(.degrees(isTask ? 0 : 75))
         }
         .frame(width: DMDesign.clockSize, height: DMDesign.clockSize)
+        .animation(.spring(response: 0.34, dampingFraction: 0.66), value: isTask)
     }
 
     private func toggleMode() {
         let next: TimerMode = timer.mode == .task ? .reminder : .task
         timers.setMode(id: timer.id, mode: next)
         if AppSettings.shared.hapticFeedback { HapticsService.tick() }
+        playTapSound()
+        runSweep()
+    }
+
+    /// 对标 `gradientBorder`：切换模式时整条胶囊有一道光从左侧扫到右侧
+    private func runSweep() {
+        sweep = -0.8
+        withAnimation(.easeInOut(duration: 0.55)) { sweep = 1.9 }
     }
 
     /// 右侧「↑」提交：回车或点它都进入倒计时圆环态
