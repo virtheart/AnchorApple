@@ -10,6 +10,10 @@ struct VisualEffectBlur: NSViewRepresentable {
     var tintAlpha: CGFloat = DMGlass.baseGlassTintAlpha
     var overlayAlpha: CGFloat = DMGlass.baseGlassOverlayAlpha
     var cornerRadius: CGFloat = 0
+    /// 纵向 alpha 蒙版：[(alpha, location)]，location 0 = 底部、1 = 顶部。
+    /// 对标全屏提醒的 `MaskedVisualEffectBlur` + `maskImageName` —— 模糊不是整屏均匀，
+    /// 而是底部实、往上渐隐到透明。传 nil 就是均匀材质。
+    var verticalFade: [(CGFloat, CGFloat)]? = nil
 
     func makeNSView(context: Context) -> GlassContainerView {
         let view = GlassContainerView()
@@ -17,7 +21,8 @@ struct VisualEffectBlur: NSViewRepresentable {
                    blendingMode: blendingMode,
                    tintAlpha: tintAlpha,
                    overlayAlpha: overlayAlpha,
-                   cornerRadius: cornerRadius)
+                   cornerRadius: cornerRadius,
+                   verticalFade: verticalFade)
         return view
     }
 
@@ -26,7 +31,8 @@ struct VisualEffectBlur: NSViewRepresentable {
                    blendingMode: blendingMode,
                    tintAlpha: tintAlpha,
                    overlayAlpha: overlayAlpha,
-                   cornerRadius: cornerRadius)
+                   cornerRadius: cornerRadius,
+                   verticalFade: verticalFade)
     }
 }
 
@@ -37,6 +43,9 @@ final class GlassContainerView: NSView {
     private var currentRadius: CGFloat = 0
     private var currentTint: CGFloat = 0
     private var currentOverlay: CGFloat = 0
+    private var fade: [(CGFloat, CGFloat)]?
+    private var fadeSignature: [CGFloat] = []
+    private var maskCacheSize: NSSize = .zero
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -55,13 +64,21 @@ final class GlassContainerView: NSView {
                blendingMode: NSVisualEffectView.BlendingMode,
                tintAlpha: CGFloat,
                overlayAlpha: CGFloat,
-               cornerRadius: CGFloat) {
+               cornerRadius: CGFloat,
+               verticalFade: [(CGFloat, CGFloat)]? = nil) {
         effectView.material = material
         effectView.blendingMode = blendingMode
         currentTint = tintAlpha
         currentOverlay = overlayAlpha
         currentRadius = cornerRadius
+        let newSignature = (verticalFade ?? []).flatMap { [$0.0, $0.1] }
+        if newSignature != fadeSignature {
+            fadeSignature = newSignature
+            maskCacheSize = .zero          // 蒙版内容变了，必须重画
+        }
+        fade = verticalFade
         applyLayers()
+        updateMask()
     }
 
     /// layer 背景色必须在 wantsLayer 已生效后设置，否则整层 tint 会静默丢失，
@@ -82,5 +99,42 @@ final class GlassContainerView: NSView {
         super.layout()
         for sub in [effectView, tintView, overlayView] { sub.frame = bounds }
         applyLayers()
+        updateMask()
+    }
+
+    /// 生成一张竖直渐变图作为 `NSVisualEffectView.maskImage`。
+    /// 用 AppKit 自己的 mask 而不是 SwiftUI 的 `.mask()`：behindWindow 材质一旦被
+    /// 丢进 SwiftUI 的离屏合成就取不到后方内容（会退化成死灰），而 maskImage 是
+    /// 材质自身支持的能力，模糊照常、只是被裁掉的部分露出清晰桌面。
+    private func updateMask() {
+        guard let fade, bounds.width > 2, bounds.height > 2 else {
+            effectView.maskImage = nil
+            maskCacheSize = .zero
+            return
+        }
+        if maskCacheSize == bounds.size, effectView.maskImage != nil { return }
+
+        let size = bounds.size
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: nil,
+                                  width: Int(size.width),
+                                  height: Int(size.height),
+                                  bitsPerComponent: 8,
+                                  bytesPerRow: 0,
+                                  space: cs,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return }
+        ctx.clear(CGRect(origin: .zero, size: size))
+        // CGContext 原点在左下：start = 底部，end = 顶部
+        let colors = fade.map { NSColor.white.withAlphaComponent($0.0).cgColor } as CFArray
+        let locations = fade.map { $0.1 }
+        guard let gradient = CGGradient(colorsSpace: cs, colors: colors, locations: locations) else { return }
+        ctx.drawLinearGradient(gradient,
+                               start: .zero,
+                               end: CGPoint(x: 0, y: size.height),
+                               options: [])
+        guard let cg = ctx.makeImage() else { return }
+        effectView.maskImage = NSImage(cgImage: cg, size: size)
+        maskCacheSize = size
     }
 }

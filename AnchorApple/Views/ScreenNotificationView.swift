@@ -29,22 +29,24 @@ struct ScreenNotificationView: View {
     var body: some View {
         ZStack {
             // 桌面虚化：对标 MaskedVisualEffectBlur —— 用系统材质直接混合窗口后方内容，
-            // 再把边缘压暗，形成中间亮、四周深的柔光焦点。
+            // 但**不做整屏均匀一层**：模糊层挂纵向 alpha 蒙版，底部实、往上渐隐到透明，
+            // 上半屏能看到清晰桌面（用户实测纠错：整体全灰是错的）。
             VisualEffectBlur(material: .underWindowBackground,
                              blendingMode: .behindWindow,
                              tintAlpha: 0.015,
                              overlayAlpha: 0,
-                             cornerRadius: 0)
-                .blur(radius: 22)
-                .scaleEffect(1.08)
+                             cornerRadius: 0,
+                             verticalFade: DMDesign.reminderFadeStops)
                 .ignoresSafeArea()
 
-            Color.black.opacity(0.18).ignoresSafeArea()
-
-            RadialGradient(colors: [.clear, .black.opacity(0.45)],
-                           center: .center,
-                           startRadius: 260,
-                           endRadius: 1000)
+            // 同走向的极轻压暗：只在底部叠一点，让白字压得住，
+            // 顶部完全透明——这里不能用 RadialGradient，那会变成四角发黑的整屏灰。
+            LinearGradient(stops: [
+                .init(color: .clear, location: 0.30),
+                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.35), location: 0.62),
+                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.75), location: 0.82),
+                .init(color: .black.opacity(DMDesign.reminderDimBottom), location: 1.0),
+            ], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
@@ -188,12 +190,13 @@ final class ScreenNotificationPresenter {
                                                onSnooze(minutes)
                                            })
                 } else {
-                    VisualEffectBlur(material: .fullScreenUI,
+                    // 副屏只铺同一层渐变虚化，不放内容
+                    VisualEffectBlur(material: .underWindowBackground,
                                      blendingMode: .behindWindow,
-                                     tintAlpha: 0.06,
+                                     tintAlpha: 0.015,
                                      overlayAlpha: 0,
-                                     cornerRadius: 0)
-                        .overlay(Color.black.opacity(0.30))
+                                     cornerRadius: 0,
+                                     verticalFade: DMDesign.reminderFadeStops)
                         .ignoresSafeArea()
                 }
             }

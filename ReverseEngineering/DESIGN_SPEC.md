@@ -367,9 +367,17 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
 复刻：`Views/ScreenNotificationView.swift`
 - 每块屏幕一个 `NSPanel`（`level = .screenSaver`，`canBecomeKey`），主屏放内容、副屏只放虚化；
 - 背景 `NSVisualEffectView(.underWindowBackground, .behindWindow)` **实时**虚化真实桌面
-  （不截屏、不需要屏幕录制权限，等价于对标的 MaskedVisualEffectBlur），
-  再叠 `blur(22) + scale(1.08)` 加强虚化并消掉模糊边缘的半透明带；
-- 压暗 = 黑 0.18 + 径向渐变（中心 260 → 900，边缘再压 0.45）形成柔光焦点；
+  （不截屏、不需要屏幕录制权限，等价于对标的 MaskedVisualEffectBlur）；
+- **模糊是纵向渐变的，不是整屏均匀一层灰**（用户实测纠错）：给材质设
+  `NSVisualEffectView.maskImage` —— 底部 alpha 1.0 → 顶部 0.0 的竖向渐变位图，
+  效果是**底部浓雾、往上逐渐露出清晰桌面**。
+  为什么不用 SwiftUI 的 `.mask()`：behindWindow 材质一旦被丢进 SwiftUI 的离屏合成就
+  取不到后方内容（退化成死灰，和 `screencapture -l` 抓到的一样），而 `maskImage`
+  是材质自身的能力，模糊照常、只是被裁掉的部分露出真实桌面。
+  渐变节点（`DMDesign.reminderFadeStops`，alpha/location，0=屏幕底）：1.00/0、0.94/0.10、
+  0.78/0.22、0.56/0.36、0.32/0.52、0.13/0.70、0.03/0.86、0/1.00；
+- 压暗同样是纵向的：只有下半屏叠 `black` 0.16 的渐隐（0.30 处起），顶部全透明。
+  早先用的「黑 0.18 全屏 + 径向渐变」会变成四角发黑的整屏灰，已删除；
 - 文案：`REMINDER` / `TASK COMPLETED`（12.5pt semibold，字距 2.6，白 55%）+ 标题 46pt bold；
 - 按钮：高 38、圆角 10、Close = 白 17% 实底、Snooze = 白 38% 描边，hover 提亮；
 - 动画：窗口 alpha 0→1（0.26s）+ 内容 10pt 上浮淡入；Esc / Close 关闭（0.22s 淡出）；
@@ -459,6 +467,7 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
 | `17_arc_completes_before_rebound.png` | 弧线时序修正：归一化上凸曲线 + 两侧 x 收敛时刻线 |
 | `18_tap_targets_time_input_tooltip.png` | 点数字进时间输入（预览气泡）/ 悬停圆环提示气泡，对标 vs 复刻 |
 | `20_fullscreen_reminder.png` | 全屏虚化提醒：对标宣传图 / 复刻 Reminder / 复刻 Task 完成 |
+| `23_fullscreen_gradient_fade.png` | 全屏提醒背景改为纵向渐变虚化（底部浓 → 顶部透明），对标宣传图 vs 复刻 |
 | `21_mode_switch_icon_sweep.png` | 模式切换的图标旋转缩放 + 胶囊光扫（慢放录制逐帧） |
 | `22_sweep_scope_timeblock.png` | 光扫修正：只在「图标 + N min」块内扫，方向随切换方向（左→右 / 右→左），块外 0 提升 |
 | `vdense/`（临时） | 27s 引导视频 60 帧密集抽帧 |

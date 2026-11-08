@@ -160,6 +160,24 @@ enum DMDesign {
     static let settingsBackground = Color(red: 0.93, green: 0.93, blue: 0.94)
     static let settingsSelection = Color.accentColor.opacity(0.14)
 
+    // MARK: 全屏提醒（对标 MaskedVisualEffectBlur + maskImageName）
+
+    /// 虚化层的纵向 alpha 蒙版：`(alpha, location)`，location 0 = 屏幕底部、1 = 顶部。
+    /// 用户实测纠错：模糊不是整屏均匀一层灰，而是**底部浓、往上渐隐到透明**——
+    /// 上半屏能看清桌面，越往下雾越重。
+    static let reminderFadeStops: [(CGFloat, CGFloat)] = [
+        (1.00, 0.00),
+        (0.94, 0.10),
+        (0.78, 0.22),
+        (0.56, 0.36),
+        (0.32, 0.52),
+        (0.13, 0.70),
+        (0.03, 0.86),
+        (0.00, 1.00),
+    ]
+    /// 同一走向的轻微压暗，只压下半屏，保证白字可读又不至于整屏发黑
+    static let reminderDimBottom: CGFloat = 0.16
+
     // MARK: 动效（逐帧曲线：47ms 启动 / 279ms 峰值 / 453ms 收敛 / 过冲 10.8%）
 
     static let expandAnimation = Animation.timingCurve(0.34, 1.62, 0.64, 1, duration: 0.40)
