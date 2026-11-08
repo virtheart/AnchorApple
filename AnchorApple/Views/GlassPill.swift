@@ -21,7 +21,7 @@ struct GlassPill: View {
     /// 对标 `_isEditingTime` / `_timeInputText` / `_timeFieldFocused`
     @State private var isEditingTime = false
     @State private var timeInput: String = ""
-    /// 光扫进度：2 = 停在右侧（被裁掉，不可见）。切换模式时从 -0.8 扫到 1.9
+    /// 光扫进度 u：0 = 光带完全在时间块左外侧，1 = 右外侧（两端都被裁掉）
     @State private var sweep: CGFloat = 2
     @FocusState private var focused: Bool
     @FocusState private var timeFocused: Bool
@@ -90,24 +90,6 @@ struct GlassPill: View {
         .onAppear { appearedAt = Date() }
         .background(glass)
         .clipShape(RubberShape(pinch: pinch))
-        // 对标 gradientBorder：切模式时一道高光从左扫到右（被胶囊形状裁切）
-        .overlay {
-            GeometryReader { geo in
-                let w = geo.size.width
-                LinearGradient(colors: [.clear,
-                                        .white.opacity(0.14),
-                                        .white.opacity(0.30),
-                                        .white.opacity(0.14),
-                                        .clear],
-                               startPoint: .leading,
-                               endPoint: .trailing)
-                    .frame(width: w * 0.42, height: geo.size.height * 2)
-                    .rotationEffect(.degrees(16))
-                    .offset(x: sweep * w - w * 0.21, y: -geo.size.height * 0.5)
-            }
-            .clipShape(RubberShape(pinch: pinch))
-            .allowsHitTesting(false)
-        }
         .overlay(RubberShape(pinch: pinch).stroke(DMDesign.pillStroke, lineWidth: 1))
         // 手动输入分钟数时，胶囊上方浮出到期时刻预览（对标截图 "20:46" 气泡）。
         // 必须挂在 clipShape 之后，否则会被胶囊的圆角剪掉。
@@ -153,6 +135,28 @@ struct GlassPill: View {
             RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .fill(Color.white.opacity(bridge.isEditing ? 0.10 : 0.0))
         )
+        // 对标 `gradientBorder`：切模式时的一道光。只在「图标 + N min」这一块里扫，
+        // 不铺满整条胶囊 —— 整条扫会像玻璃反光，这块扫才像这块控件自己在响应。
+        .overlay {
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+                let band = max(22, w * DMDesign.sweepBandRatio)
+                LinearGradient(colors: [.clear,
+                                        .white.opacity(0.13),
+                                        .white.opacity(0.28),
+                                        .white.opacity(0.13),
+                                        .clear],
+                               startPoint: .leading,
+                               endPoint: .trailing)
+                    .frame(width: band, height: h * 2.2)
+                    .rotationEffect(.degrees(16))
+                    // u=0 时整条光带在块左外侧，u=1 时在右外侧
+                    .offset(x: sweep * (w + band) - band, y: -h * 0.6)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .allowsHitTesting(false)
+        }
     }
 
     @ViewBuilder
@@ -266,13 +270,16 @@ struct GlassPill: View {
         timers.setMode(id: timer.id, mode: next)
         if AppSettings.shared.hapticFeedback { HapticsService.tick() }
         playTapSound()
-        runSweep()
+        runSweep(forward: next == .task)
     }
 
-    /// 对标 `gradientBorder`：切换模式时整条胶囊有一道光从左侧扫到右侧
-    private func runSweep() {
-        sweep = -0.8
-        withAnimation(.easeInOut(duration: 0.55)) { sweep = 1.9 }
+    /// 对标 `gradientBorder`：切模式时光带扫过「图标 + N min」这一块，
+    /// **方向跟着切换方向走** —— 切到 Task 从左扫到右，切回 Reminder 从右扫到左。
+    private func runSweep(forward: Bool) {
+        sweep = forward ? 0 : 1
+        withAnimation(.easeInOut(duration: DMDesign.sweepDuration)) {
+            sweep = forward ? 1 : 0
+        }
     }
 
     /// 右侧「↑」提交：回车或点它都进入倒计时圆环态

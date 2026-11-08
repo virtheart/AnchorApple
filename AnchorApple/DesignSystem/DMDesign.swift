@@ -96,6 +96,11 @@ enum DMDesign {
     /// 编辑态时间块（图标 + N min）与标题区之间的内嵌圆角块
     static let timeBlockWidth: CGFloat = 84
     static let timeBlockCornerRadius: CGFloat = 16
+    /// 切模式时的光扫（对标 `gradientBorder`）：高光**只在这块内扫**，
+    /// 不是整条胶囊。band 相对块宽，0/1 两个进度值分别让光带完全停在块外。
+    /// 方向随切换方向：切到 Task 左→右，切回 Reminder 右→左。
+    static let sweepBandRatio: CGFloat = 0.62
+    static let sweepDuration: Double = 0.40
     /// 提交后的白色进度圆环
     static let countdownRingSize: CGFloat = 34
     static let countdownRingLineWidth: CGFloat = 3

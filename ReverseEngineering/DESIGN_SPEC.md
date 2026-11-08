@@ -382,15 +382,25 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
 `tapIcon()` 现在：触觉 `HapticsService.tick()` + `SoundManager.play(.drag)`
 （0.066s 的 `drag-sound.aiff`，与拉伸滴声同一个音源），受"播放拖拽音效"开关控制。
 
-### 图标切换有动画 + 整条胶囊有道高光扫过
+### 图标切换有动画 + 「图标 + N min」块内有道高光扫过
 
 二进制字段 `_iconScale`、`iconRotationAngle`、`gradientBorder` 三个名字对上了这个观感：
 - 图标：时钟「缩小 0.45 + 反向旋转 -75° + 淡出」与对勾「放大 + 正向旋转 + 淡入」
   交叉进行，`spring(response 0.34, damping 0.66)`；
-- 光扫：`LinearGradient` 高光带（白 14%→30%→14%）斜 16°，被 `RubberShape` 裁切，
-  `sweep` 从 -0.8 走到 1.9，`easeInOut 0.55s`。
+- 光扫：**只在内嵌时间块里扫，不是整条胶囊**（用户实测纠错：整条扫像玻璃反光，
+  块内扫才像这块控件自己在响应）。`LinearGradient` 高光带（白 13%→28%→13%）斜 16°，
+  带宽 `max(22, 块宽 × 0.62)`，`offset = u × (块宽 + 带宽) - 带宽`，
+  u 从 0（完全在块左外侧）走到 1（右外侧），两端都被块自身的圆角 15 裁掉，
+  `easeInOut 0.40s`。
+- **方向跟着切换方向走**（用户实测纠错）：切到 Task 时 `u: 0 → 1`（左→右），
+  切回 Reminder 时 `u: 1 → 0`（右→左），不是每次都从左往右。
 
-见 `20_fullscreen_reminder.png`、`21_mode_switch_icon_sweep.png`。
+逐帧实测（60fps 录屏，取块内相对静止帧的亮度增量重心）：
+切到 Task 那一扫重心 1604 → 1678 px（右移），切回 Reminder 那一扫 1682 → 1598 px（左移），
+两段方向相反。把光带固定在块中部截图（窗口截图 2× 下行亮度剖面）：
+时间块内峰值 **141**、块外标题区仍是胶囊底色 **82**，即 0 提升。
+
+见 `20_fullscreen_reminder.png`、`21_mode_switch_icon_sweep.png`、`22_sweep_scope_timeblock.png`。
 
 ---
 
@@ -450,4 +460,5 @@ SwiftUI 只插值起终值，两端都是 0，中间全程 0，弧线根本不�
 | `18_tap_targets_time_input_tooltip.png` | 点数字进时间输入（预览气泡）/ 悬停圆环提示气泡，对标 vs 复刻 |
 | `20_fullscreen_reminder.png` | 全屏虚化提醒：对标宣传图 / 复刻 Reminder / 复刻 Task 完成 |
 | `21_mode_switch_icon_sweep.png` | 模式切换的图标旋转缩放 + 胶囊光扫（慢放录制逐帧） |
+| `22_sweep_scope_timeblock.png` | 光扫修正：只在「图标 + N min」块内扫，方向随切换方向（左→右 / 右→左），块外 0 提升 |
 | `vdense/`（临时） | 27s 引导视频 60 帧密集抽帧 |
