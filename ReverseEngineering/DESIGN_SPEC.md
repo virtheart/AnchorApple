@@ -431,12 +431,15 @@ f28 才看得清 `1 min / |||`，f30 / f34 宽高一起长到位 —— 不是�
 - 对标截图（用户本轮提供）：`+` / 白色圆环「19」/ 右侧深色胶囊；胶囊内左侧是
   完整标题「写新视频脚本」、右侧是白 10% 底的「20 min」圆角块；
   **没有 `|||` 拉伸手柄、没有「· HH:MM」、胶囊下方没有独立文字行**。
-- 实现：新增只读 `FullTextPill`（190×36pt，标题 + `N min` 块），无草稿胶囊时
-  出现在 HStack 末尾；有草稿时由 `GlassPill` 把「· HH:MM」换成标题、非编辑态
-  宽度放宽到 198pt，并保留模式图标 / 拉伸手柄等既有交互热区。
-  `N min` 取设定时长 `duration`（圆环里的 19 才是剩余分钟数）。
+- 实现（初版，已被第八轮重构替换，见本节末）：新增只读 `FullTextPill`（190×36pt，
+  标题 + `N min` 块），无草稿胶囊时出现在 HStack 末尾；有草稿时由 `GlassPill`
+  把「· HH:MM」换成标题、非编辑态宽度放宽到 198pt，并保留模式图标 / 拉伸手柄等
+  既有交互热区。`N min` 取设定时长 `duration`（圆环里的 19 才是剩余分钟数）。
+  当前实现改为 `FullTextPillContent` 只放内容，玻璃外壳与草稿层共用一份。
 - 优先级：`TimerManager.rings` 按 `fireDate` 升序 —— 最近到期排第一位；
-  信息胶囊取 `nextTimer`（fireDate 最小），多个任务/提醒时始终展示最紧急的一条。
+  信息胶囊取 `rings.first`（初版取 `nextTimer`，但 `nextTimer` 会把未提交草稿
+  也算进来，取消瞬间会闪一条「1 min」再跳走，已在第八轮更正），
+  多个任务/提醒时始终展示最紧急的一条。
 
 ### Sounds 开关滞后一拍（用户第七轮纠错）
 
@@ -471,6 +474,71 @@ f28 才看得清 `1 min / |||`，f30 / f34 宽高一起长到位 —— 不是�
 时间块内峰值 **141**、块外标题区仍是胶囊底色 **82**，即 0 提升。
 
 见 `20_fullscreen_reminder.png`、`21_mode_switch_icon_sweep.png`、`22_sweep_scope_timeblock.png`。
+
+### 取消草稿 → 完整文本胶囊的动画连贯性（用户第八轮纠错）
+
+现象（用户两张截图）：开启「在小组件中显示完整文本」后，点「+」新建、再点「×」取消，
+会先看到草稿胶囊整条消失、空一拍，然后信息胶囊才重新出现。
+
+**根因不是动画时长，是视图身份。** 旧实现把「草稿胶囊」和「完整文本信息胶囊」写成
+HStack 里两个互斥 `if` 分支：草稿随 `pillFactor` 收到 0 被移除，信息胶囊要等
+`pillTimer == nil` 才插入。SwiftUI 对两个不同分支按「移除 A / 插入 B」处理，
+即使两边都挂 `.transition`，中间仍有一段没有玻璃的空窗；而
+`DispatchQueue.main.asyncAfter(0.52)` 只是把 B 的插入硬延后，并没有让两段动画
+共用一条时间线。
+
+**设计：单一常驻槽位 + 单一进度。**
+
+| 旧 | 新 |
+|---|---|
+| 两个互斥视图、两段动画 | 一个 `GlassPill` 玻璃外壳常驻，内部 `ZStack` 叠两层内容 |
+| 取消 = 宽度收起到 0 → 空窗 → 重新撑开 | 取消 = 190pt ↔ 198pt 插值，整排不二次位移 |
+| `pillTimer == nil` 才插入信息胶囊 | `capsuleTimer = pillTimer ?? readonlyTimer`，槽位始终存在 |
+| 硬编码 `asyncAfter(0.52)` 清理快照 | `withAnimation(... completion:)`，时长即 `closeAnimation` 的 0.52s |
+
+- 内容交叉淡化：`draftProgress = clamp(expansion)`，草稿层 alpha = `p`，
+  只读层 alpha = `1 - p`；玻璃底 / 描边 / 阴影全程只有一份。
+  `FullTextPillContent` 只放内容，不再自带 `VisualEffectBlur`，避免两层材质叠加变浓。
+- 几何：`DMDesign.pillWidthFullText = 190`，
+  `capsuleWidth = 190 + (draftWidth - 190) × p`；`capsuleLeading` 恒为
+  `elementGap = 11.5`（非常驻时才随 `pillFactor` 从 0 长出）。
+  常驻时 `appearProgress` / `pillScale` 固定为 1，玻璃不做「从小到大」。
+- **数据源必须取 `rings.first`**：`rings` = 已提交项按 `fireDate` 升序；
+  `TimerManager.nextTimer` 会把未提交草稿也算进来，取消瞬间会先闪「1 min」再跳走。
+- 关闭事务用 `withAnimation(DMDesign.closeAnimation) { expansion = 0 } completion: { ... }`
+  替换硬编码延时；completion 里 `guard timers.draft == nil`，
+  防止「取消后立刻再点 +」时把新草稿的快照误清掉。
+- 过渡期冻结**编辑态宽度**：取消瞬间 `bridge.isEditing` 立刻变 false，
+  两位数分钟时草稿宽度会从 208pt 跳到 198pt，用
+  `let editing = bridge.isEditing || (isClosing && pillTimer != nil)`
+  保持 208 → 190 连续插值。内容结构**不**冻结：`TextField` 必须随编辑态一起移除，
+  否则 `@FocusState` 会在常驻胶囊的不可见草稿层里留下幽灵输入框。
+- 拉伸中取消 / 提交（`handle.onEnded` 不会触发）时，关闭分支补上
+  `bridge.isStretching = false` / `hoveringStretchHandle = false`；
+  否则 `WidgetWindowController.trackDrag` 会一直认为「正在拉伸」，
+  从此拒绝拖动整个 widget 窗口。
+
+**边界矩阵（静态推演 + 编译验证）**
+
+| displayFullText | rings | 槽位 | 新建 / 取消 / 提交 |
+|---|---|---|---|
+| 开 | 有 | 常驻，190pt 只读 | 190 ↔ 198pt 插值 + 交叉淡化，玻璃不消失 |
+| 开 | 无 | 无常驻 | 走原 0 ↔ 198pt 展开 / 收起 + 缩放组合动画 |
+| 关 | 有 | 无常驻 | 同上，只读信息胶囊不出现 |
+| 关 | 无 | 无常驻 | 同上 |
+
+三个方向共用一条 `expansion` 曲线：取消与提交走 `closeAnimation`，新建走
+`expandAnimation`；提交后 `rings.first` 变成刚提交项，只读层淡入的自然就是新标题。
+设置页现场开关时槽位的插入 / 移除走
+`.opacity.combined(with: .scale(0.92))` +
+`.animation(DMDesign.expandAnimation, value: settings.displayFullText)`，不硬跳。
+
+**诚实边界**：① 只读 `N min` 仍取设定时长 `duration`，不是剩余时间；
+② 暂停任务仍按原 `fireDate` 参与排序；③ 草稿态保留模式图标与 `|||` 手柄，
+未做成纯只读样式；④ 在 520ms 关闭事务进行中切设置开关，宽度曲线会从
+「190 ↔ 198」切到「0 ↔ 198 × e³」，跳变会被 `.animation(value:)` 平滑但仍是两套曲线，
+常规操作几乎不命中，未引入事务锁以免增加状态复杂度；
+⑤ 只做编译与静态几何推演，未做 60fps 逐帧录屏复核手感。
 
 ---
 

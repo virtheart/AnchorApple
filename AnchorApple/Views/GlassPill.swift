@@ -13,6 +13,12 @@ struct GlassPill: View {
     let pinch: CGFloat
     /// 胶囊出现进度 0~1：玻璃先出现，内部内容稍后才淡入并轻微放大到位
     let appearProgress: CGFloat
+    /// 「在小组件中显示完整文本」开启、且有已提交计时时，右侧胶囊是常驻的：
+    /// 取消草稿不该是「关掉再插入」，而是同一层玻璃里做内容变形。
+    /// nil = 没有常驻胶囊，仍走原来的从 0 展开 / 收起到 0。
+    var readonlyTimer: TimerReminder? = nil
+    /// 1 = 草稿内容，0 = 只读内容，中间值做交叉淡化
+    var draftProgress: CGFloat = 1
     @Binding var stretchMinutes: Int?
     @Binding var stretchDx: CGFloat?
     var onEdit: () -> Void
@@ -60,6 +66,70 @@ struct GlassPill: View {
     private var contentScale: CGFloat { 0.90 + 0.10 * contentOpacity }
 
     var body: some View {
+        ZStack(alignment: .leading) {
+            // 只读层：完整文本胶囊的「标题 + N min 块」。与草稿层共用同一层玻璃，
+            // 两层只做 alpha 交叉 —— 玻璃底全程可见、也不会出现两层材质叠加变浓。
+            if let ro = readonlyTimer {
+                FullTextPillContent(timer: ro)
+                    .padding(.horizontal, 13)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .opacity(Double(1 - draftProgress))
+                    .allowsHitTesting(false)
+            }
+
+            draftLayer
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .opacity(readonlyTimer == nil ? 1 : Double(draftProgress))
+                .allowsHitTesting(readonlyTimer == nil || draftProgress > 0.6)
+        }
+        // 只作用于胶囊内容；.background(glass) 在后面附加，玻璃本身始终可见
+        .opacity(contentOpacity)
+        .scaleEffect(contentScale)
+        .frame(width: max(0, width), height: DMDesign.pillHeight)
+        // 非编辑态点胶囊空白处（不是手柄）进入编辑：对标点一下胶囊即出现
+        // "Reminder..." 输入框。图标/分钟数有自己的手势，优先消费。
+        .contentShape(RoundedRectangle(cornerRadius: DMDesign.pillHeight / 2, style: .continuous))
+        .onTapGesture {
+            // 只读态胶囊不接受「点空白处进入编辑」，避免交叉淡化期间误触发
+            guard readonlyTimer == nil || draftProgress > 0.6,
+                  !bridge.isEditing,
+                  Date().timeIntervalSince(appearedAt) > 0.25 else { return }
+            bridge.isEditing = true
+            onEdit()
+        }
+        .onAppear { appearedAt = Date() }
+        .background(glass)
+        .clipShape(RubberShape(pinch: pinch))
+        .overlay(RubberShape(pinch: pinch).stroke(DMDesign.pillStroke, lineWidth: 1))
+        // 手动输入分钟数时，胶囊上方浮出到期时刻预览（对标截图 "20:46" 气泡）。
+        // 必须挂在 clipShape 之后，否则会被胶囊的圆角剪掉。
+        .overlay(alignment: .topLeading) {
+            if isEditingTime {
+                TimePreviewBubble(date: Date().addingTimeInterval(Double(typedMinutes) * 60))
+                    .offset(x: DMDesign.timePreviewOffsetX,
+                            y: -(DMDesign.timePreviewSize.height + DMDesign.timePreviewGap))
+                    .transition(.opacity)
+            }
+        }
+        .shadow(color: DMDesign.glassShadow,
+                radius: DMDesign.glassShadowRadius,
+                y: DMDesign.glassShadowY)
+        .onChange(of: bridge.isEditing) { _, editing in
+            if editing {
+                title = (timer.title == "New Reminder" || timer.title == "New Task") ? "" : timer.title
+                focused = true
+            } else {
+                isEditingTime = false
+            }
+        }
+        .animation(DMDesign.expandAnimation, value: bridge.isEditing)
+    }
+
+    /// 草稿态内容：内嵌时间块 + 输入框（或标题）+ 提交箭头 / 拉伸手柄。
+    /// 常驻胶囊里它和只读层按 draftProgress 交叉淡化；玻璃外壳始终只有一份。
+    @ViewBuilder
+    private var draftLayer: some View {
         HStack(spacing: 0) {
             timeBlock
 
@@ -95,46 +165,6 @@ struct GlassPill: View {
                 handle
             }
         }
-        // 只作用于胶囊内容；.background(glass) 在后面附加，玻璃本身始终可见
-        .opacity(contentOpacity)
-        .scaleEffect(contentScale)
-        .padding(.horizontal, 6)
-        .frame(width: max(0, width), height: DMDesign.pillHeight)
-        // 非编辑态点胶囊空白处（不是手柄）进入编辑：对标点一下胶囊即出现
-        // "Reminder..." 输入框。图标/分钟数有自己的手势，优先消费。
-        .contentShape(RoundedRectangle(cornerRadius: DMDesign.pillHeight / 2, style: .continuous))
-        .onTapGesture {
-            guard !bridge.isEditing,
-                  Date().timeIntervalSince(appearedAt) > 0.25 else { return }
-            bridge.isEditing = true
-            onEdit()
-        }
-        .onAppear { appearedAt = Date() }
-        .background(glass)
-        .clipShape(RubberShape(pinch: pinch))
-        .overlay(RubberShape(pinch: pinch).stroke(DMDesign.pillStroke, lineWidth: 1))
-        // 手动输入分钟数时，胶囊上方浮出到期时刻预览（对标截图 "20:46" 气泡）。
-        // 必须挂在 clipShape 之后，否则会被胶囊的圆角剪掉。
-        .overlay(alignment: .topLeading) {
-            if isEditingTime {
-                TimePreviewBubble(date: Date().addingTimeInterval(Double(typedMinutes) * 60))
-                    .offset(x: DMDesign.timePreviewOffsetX,
-                            y: -(DMDesign.timePreviewSize.height + DMDesign.timePreviewGap))
-                    .transition(.opacity)
-            }
-        }
-        .shadow(color: DMDesign.glassShadow,
-                radius: DMDesign.glassShadowRadius,
-                y: DMDesign.glassShadowY)
-        .onChange(of: bridge.isEditing) { _, editing in
-            if editing {
-                title = (timer.title == "New Reminder" || timer.title == "New Task") ? "" : timer.title
-                focused = true
-            } else {
-                isEditingTime = false
-            }
-        }
-        .animation(DMDesign.expandAnimation, value: bridge.isEditing)
     }
 
     // MARK: 时间块 / 模式切换
@@ -445,11 +475,10 @@ struct StretchRing: View {
     }
 }
 
-/// 设置页「Display full text in the widget」打开后、当前没有草稿胶囊时显示的
-/// 只读信息胶囊（对标截图：`+` / 白色圆环 / 「写新视频脚本   20 min」）。
-/// 与可编辑的 GlassPill 不同：没有输入框、没有 ||| 拉伸手柄、没有到期时刻，
-/// 只有完整标题 + 右侧「N min」圆角块；文字不再挂到胶囊下方。
-struct FullTextPill: View {
+/// 「在小组件中显示完整文本」的只读内容层（对标截图：完整标题 + 右侧「N min」块）。
+/// 玻璃底、描边、阴影统一由外层 GlassPill 提供，这里只放内容 —— 这样草稿层
+/// 与只读层可以共用同一层玻璃做交叉淡化，不会出现「两层材质叠加变浓」或空窗。
+struct FullTextPillContent: View {
     let timer: TimerReminder
 
     private var minutes: Int { max(1, Int(timer.duration / 60)) }
@@ -471,19 +500,5 @@ struct FullTextPill: View {
                 .frame(height: 24)
                 .background(Capsule().fill(Color.white.opacity(0.10)))
         }
-        .padding(.horizontal, 13)
-        .frame(width: 190, height: DMDesign.pillHeight)
-        .background(
-            VisualEffectBlur(material: .hudWindow,
-                             blendingMode: .behindWindow,
-                             tintAlpha: DMDesign.glassTintAlpha,
-                             overlayAlpha: DMDesign.glassOverlayAlpha,
-                             cornerRadius: DMDesign.pillHeight / 2)
-        )
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(DMDesign.pillStroke, lineWidth: 1))
-        .shadow(color: DMDesign.glassShadow,
-                radius: DMDesign.glassShadowRadius,
-                y: DMDesign.glassShadowY)
     }
 }

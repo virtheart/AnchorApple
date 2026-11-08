@@ -37,6 +37,9 @@ enum DMDesign {
     static let pillHeight: CGFloat = 36
     static let pillWidthRunning: CGFloat = 140
     static let pillWidthEditing: CGFloat = 198
+    /// 「显示完整文本」只读胶囊的宽度。常驻胶囊在只读 / 草稿之间只在
+    /// 190 ↔ 198pt 之间插值，不再收缩到 0 再重新撑开。
+    static let pillWidthFullText: CGFloat = 190
     static let elementGap: CGFloat = 11.5
     /// 对标描边更细
     static let pillStroke = Color.white.opacity(0.16)
