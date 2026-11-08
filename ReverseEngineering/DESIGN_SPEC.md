@@ -539,6 +539,68 @@ final class LocalizedBundle: Bundle, @unchecked Sendable {
 
 ---
 
+## 5.9 设置六页按对标重做（用户第六轮纠错）
+
+用户给出 6 张对标截图：设置六页（General / Widget / Notifications / Focus /
+Shortcuts / About）此前是我们自拟的旧布局，全部按截图重写。
+
+### 版式基准（逐页像素实测）
+
+- 窗口 550pt 宽（对标截图 1100px @2x）；行高 48、左右边距 32.5；
+  分区分隔线 `primary.opacity(0.12)`。
+- 工具栏六页签：图标 19 + 文字 12，选中态 `.regularMaterial` 圆角块。
+- **每个页签窗口高度不同**：对标截图逐页实测（General 24 / Widget 10 /
+  Focus 34… 内容顶距），切页时由 `onPaneHeightChange` 回调 AppDelegate
+  把窗口顶部钉住、只改高度。曾在 ScrollView 内用 `onGeometryChange`
+  自适应，但测量会被裁剪，改回每页固定高度常量。
+
+### 各页要点（对照截图）
+
+- **General**：语言（跟随系统/English/简体中文）、登录启动、与 Apple
+  提醒事项同步（含灰色说明行）、免费版额度 + 获取 PRO 按钮。
+- **Widget**：全屏时隐藏（勾选框）、始终显示在桌面 + 托盘动画、
+  默认类型（提醒/任务，真实生效：`defaultCreationType` 决定 + 的创建模式）、
+  小组件效果（冻结模糊/液态玻璃）、显示器（Picker，读 `NSScreen.localizedName`）、
+  位置（顶部/底部/自定义 → `applyLayout()` 真实摆放）、尺寸滑杆
+  （`WidgetScaleRoot.scaleEffect` 居中缩放，不改容器命中坐标系）、
+  声音与感触 + 灰色说明。
+- **Notifications**：笔记本插画（自绘路径）、通知样式分段（全屏虚化/常规）、
+  自定义音效（播放按钮 + 开关）、10 秒后自动关闭（真实接线：
+  全屏提醒 present 后 `Task.sleep(10s)` 自动 dismiss）。
+- **Focus**：专注模式大标题 + 「尤其适合注意力不易集中的人」副标题、
+  声音开关 + 四张音效卡（滴答/心跳/双耳节拍/放松节拍，选中描边、
+  未开声音置灰）、在小组件中显示完整文本（仅任务）、底部 widget 预览卡。
+  Task 运行期间循环播放所选音效（`syncFocusLoop`：暂停/完成/删除即停，
+  所有变更路径走 `persist()` 兜底同步）。
+- **Shortcuts**：通用快捷键（打开小组件/取消上一个提醒）+ 快捷创建
+  （5/10/15/25 分钟），右侧「录制快捷键」按钮。
+- **About**：图标、名称 + FREE 徽标、版本号（读 CFBundleShortVersionString）、
+  团队说明、访问网站/撰写评价/联系我们。
+
+### 控件坑
+
+- macOS 26 系统 `Toggle` / `.checkbox` 的外观与对标的自绘开关不符，
+  统一换 `SettingsSwitch` / `SettingsCheckbox`（自绘，开关 51×24）。
+- SDK 27 没有 `rectangle.badge` 符号，通知页签改 `app.badge`。
+
+### 验证
+
+- 位置：顶部 Y=52 / 底部 Y=939（`allwin` 实测窗口坐标）；
+- 自动关闭：Task 到期后全屏提醒 +59s 出现、+70s 消失（≈10s 延迟 +
+  轮询粒度）；
+- 文案差集：90 个编译期提取键全部在目录（catalog 101）；
+- 证据 `30_settings_six_panes.png`（六页对标 vs 复刻）。
+
+### 诚实边界
+
+- 音效素材 bundle 里只有三段（drag/Pong/Funky），四张专注音效卡按
+  最近映射播放；`log` 观测被沙盒拦截，专注音效的循环以代码路径 +
+  用户试听为准。
+- 快捷键页的「录制快捷键」目前只呈现 UI，录制器待接（对标的
+  Carbon RegisterEventHotKey 逻辑未复刻）。
+
+---
+
 ## 6. 材质与取色基准（最容易翻车）
 
 - `screencapture -l <wid>` 抓的是窗口**脱离桌面合成**的自身渲染；
@@ -601,6 +663,7 @@ final class LocalizedBundle: Bundle, @unchecked Sendable {
 | `27_fade_alpha_calibration.png` | 阶梯标定（10 段固定 alpha → 保留清晰度）与按标定重排后的最终曲线 |
 | `28_context_menu_glass_windows.png` | 右键菜单（替代菜单栏图标）+ Settings/History 改用 NSGlassEffectView，对标 vs 复刻 |
 | `29_i18n_zh_en.png` | 国际化：右键菜单 / 设置·通用（含语言选择器）/ 全屏提醒，中文 vs English |
+| `30_settings_six_panes.png` | 设置六页（General/Widget/Notifications/Focus/Shortcuts/About）对标 vs 复刻 |
 | `21_mode_switch_icon_sweep.png` | 模式切换的图标旋转缩放 + 胶囊光扫（慢放录制逐帧） |
 | `22_sweep_scope_timeblock.png` | 光扫修正：只在「图标 + N min」块内扫，方向随切换方向（左→右 / 右→左），块外 0 提升 |
 | `vdense/`（临时） | 27s 引导视频 60 帧密集抽帧 |

@@ -20,6 +20,7 @@ final class TimerManager: ObservableObject {
 
     private var ticker: Timer?
     private let settings = AppSettings.shared
+    private var cancellables: Set<AnyCancellable> = []
 
     private var storeURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -35,7 +36,14 @@ final class TimerManager: ObservableObject {
         var submitted: [UUID]?
     }
 
-    private init() { load() }
+    private init() {
+        load()
+        // 设置页改了 Sounds 开关 / 换选音效时，立即同步循环
+        settings.$playFocusSound.combineLatest(settings.$soundIndex)
+            .dropFirst()
+            .sink { [weak self] _, _ in self?.syncFocusLoop() }
+            .store(in: &cancellables)
+    }
 
     var canCreate: Bool { settings.isPro || active.count < DMDesign.freeTimerLimit }
     var nextTimer: TimerReminder? {
@@ -50,7 +58,24 @@ final class TimerManager: ObservableObject {
         reconcileOnLaunch()
     }
 
-    func stop() { ticker?.invalidate(); ticker = nil }
+    func stop() {
+        ticker?.invalidate(); ticker = nil
+        SoundManager.shared.stopFocusLoop()
+    }
+
+    /// 专注音效（对标 "Sounds (only for Tasks)"）：有正在运行的 Task 就循环播放
+    /// 所选音效，暂停 / 完成 / 删除 / 切回 Reminder 都会停。
+    /// 所有变更路径都走 persist()，在这里兜底同步最省心。
+    private func syncFocusLoop() {
+        let shouldPlay = settings.playFocusSound &&
+            active.contains { $0.state == .running && $0.mode == .task }
+        if shouldPlay {
+            SoundManager.shared.startFocusLoop(
+                asset: FocusSound(rawValue: settings.soundIndex)?.asset ?? .focus)
+        } else {
+            SoundManager.shared.stopFocusLoop()
+        }
+    }
 
     private func tick() {
         now = Date()
@@ -168,7 +193,8 @@ final class TimerManager: ObservableObject {
 
     /// 真实交互：点「+」直接创建一个默认 1 分钟定时器（不是弹出创建面板）
     func createDefault() {
-        _ = create(title: "", duration: 60, mode: .reminder)
+        let mode: TimerMode = settings.defaultCreationType == 1 ? .task : .reminder
+        _ = create(title: "", duration: 60, mode: mode)
     }
 
     func updateTitle(id: UUID, title: String) {
@@ -210,6 +236,7 @@ final class TimerManager: ObservableObject {
     }
 
     private func persist() {
+        syncFocusLoop()
         let store = Store(active: active, history: history, submitted: Array(submitted))
         guard let data = try? JSONEncoder().encode(store) else { return }
         try? data.write(to: storeURL, options: .atomic)

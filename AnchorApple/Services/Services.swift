@@ -1,4 +1,5 @@
 import Foundation
+import os
 import AppKit
 import AVFAudio
 import QuartzCore
@@ -61,6 +62,7 @@ final class NotificationService {
 @MainActor
 final class SoundManager {
     static let shared = SoundManager()
+    private static let log = Logger(subsystem: "devplaceholder.DRXEIZRV.AnchorApple", category: "sound")
 
     enum Sound: String {
         case drag
@@ -70,6 +72,10 @@ final class SoundManager {
     }
 
     private var players: [String: AVAudioPlayer] = [:]
+    /// 专注音效循环播放器：Task 计时进行中持续响（对标 FocusSoundManager）
+    private var focusPlayer: AVAudioPlayer?
+    /// 当前循环的音效，换选时用它判断是否需要重启播放器
+    private var focusLoopAsset: SoundManager.Sound?
     /// 拉伸滴声播放器池：每跨 1 分钟滴一次，轮转复用，避免每次同步解码阻塞主线程
     private var tickPlayers: [AVAudioPlayer] = []
     private var tickIndex = 0
@@ -105,6 +111,34 @@ final class SoundManager {
         tickIndex += 1
         p.currentTime = 0
         p.play()
+    }
+
+    /// 专注音效循环。Task 计时运行期间一直响，暂停 / 完成 / 删除即停；
+    /// 换选音效时无缝切换。bundle 只有三段素材，按 AppSettings.FocusSound.asset 的
+    /// 最近映射播放（诚实边界记录在 DESIGN_SPEC）。
+    func startFocusLoop(asset: SoundManager.Sound) {
+        guard focusLoopAsset != asset || focusPlayer?.isPlaying != true else { return }
+        stopFocusLoop()
+        let resource: (String, String)
+        switch asset {
+        case .drag: resource = ("drag-sound", "aiff")
+        case .pong: resource = ("Pong", "aiff")
+        case .notification, .focus: resource = ("Funky", "m4a")
+        }
+        guard let url = Bundle.main.url(forResource: resource.0, withExtension: resource.1),
+              let player = try? AVAudioPlayer(contentsOf: url) else { return }
+        player.numberOfLoops = -1
+        player.volume = 0.6
+        player.prepareToPlay()
+        player.play()
+        focusPlayer = player
+        focusLoopAsset = asset
+    }
+
+    func stopFocusLoop() {
+        focusPlayer?.stop()
+        focusPlayer = nil
+        focusLoopAsset = nil
     }
 
     func play(_ sound: Sound) {

@@ -43,6 +43,40 @@
         }
       }
     },
+    "(only for Tasks)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(only for Tasks)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（仅任务）"
+          }
+        }
+      }
+    },
+    "25 min": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "25 min"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "25 分钟"
+          }
+        }
+      }
+    },
     "About": {
       "extractionState": "manual",
       "localizations": {
@@ -56,6 +90,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "关于"
+          }
+        }
+      }
+    },
+    "Adds tactile feedback on newer MacBook trackpads and sound while stretching the widget.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adds tactile feedback on newer MacBook trackpads and sound while stretching the widget."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在新款 MacBook 触控板上提供触感反馈，拉伸小组件时播放音效。"
           }
         }
       }
@@ -94,23 +145,6 @@
         }
       }
     },
-    "Allow Notifications": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allow Notifications"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "允许通知"
-          }
-        }
-      }
-    },
     "Always on Desktop": {
       "extractionState": "manual",
       "localizations": {
@@ -132,53 +166,121 @@
       "extractionState": "manual",
       "shouldTranslate": false
     },
-    "Animate tray icon": {
+    "Animate Tray": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Animate tray icon"
+            "value": "Animate Tray"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "托盘图标动画"
+            "value": "托盘动画"
           }
         }
       }
     },
-    "Blur screen notification": {
+    "App Review": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Blur screen notification"
+            "value": "App Review"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "全屏虚化提醒"
+            "value": "撰写评价"
           }
         }
       }
     },
-    "Call Alex": {
+    "Audio-Haptic Experiences": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Call Alex"
+            "value": "Audio-Haptic Experiences"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "给 Alex 打电话"
+            "value": "声音与触感"
+          }
+        }
+      }
+    },
+    "Auto-close after 10 sec": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-close after 10 sec"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "10 秒后自动关闭"
+          }
+        }
+      }
+    },
+    "Binaural": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binaural"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "双耳节拍"
+          }
+        }
+      }
+    },
+    "Blur Screen": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blur Screen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全屏虚化"
+          }
+        }
+      }
+    },
+    "Bottom": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bottom"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "底部"
           }
         }
       }
@@ -234,36 +336,70 @@
         }
       }
     },
-    "Collapse widget on focus loss": {
+    "Contact us": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Collapse widget on focus loss"
+            "value": "Contact us"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "失去焦点时收起"
+            "value": "联系我们"
           }
         }
       }
     },
-    "Default creation type": {
+    "Custom": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Default creation type"
+            "value": "Custom"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认创建类型"
+            "value": "自定义"
+          }
+        }
+      }
+    },
+    "Custom sound": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom sound"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义音效"
+          }
+        }
+      }
+    },
+    "Default Type": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Type"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认类型"
           }
         }
       }
@@ -302,6 +438,23 @@
         }
       }
     },
+    "Experience a sleek, consistent notification display that works even when Focus mode is enabled and notifications are restricted.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experience a sleek, consistent notification display that works even when Focus mode is enabled and notifications are restricted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即使在专注模式开启、通知受限时，也能保持统一、干净的通知呈现。"
+          }
+        }
+      }
+    },
     "Fast Shortcuts": {
       "extractionState": "manual",
       "localizations": {
@@ -332,6 +485,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "专注"
+          }
+        }
+      }
+    },
+    "Focus Mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专注模式"
           }
         }
       }
@@ -387,6 +557,23 @@
         }
       }
     },
+    "Frozen Blur": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frozen Blur"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冻结模糊"
+          }
+        }
+      }
+    },
     "General": {
       "extractionState": "manual",
       "localizations": {
@@ -438,19 +625,19 @@
         }
       }
     },
-    "Glass": {
+    "Heart Beat": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Glass"
+            "value": "Heart Beat"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "玻璃"
+            "value": "心跳"
           }
         }
       }
@@ -523,6 +710,40 @@
         }
       }
     },
+    "Large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大"
+          }
+        }
+      }
+    },
+    "Launch at Login": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch at Login"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录时启动"
+          }
+        }
+      }
+    },
     "Lifetime purchase forever": {
       "extractionState": "manual",
       "localizations": {
@@ -536,6 +757,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "一次购买，终身可用"
+          }
+        }
+      }
+    },
+    "Liquid Glass": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "液态玻璃"
           }
         }
       }
@@ -557,19 +795,19 @@
         }
       }
     },
-    "Main Display": {
+    "Monitor": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Main Display"
+            "value": "Monitor"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "主显示器"
+            "value": "显示器"
           }
         }
       }
@@ -744,87 +982,19 @@
         }
       }
     },
-    "Play focus sound": {
+    "Position": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Play focus sound"
+            "value": "Position"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "播放专注音效"
-          }
-        }
-      }
-    },
-    "Play notification sound": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Play notification sound"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "播放提醒音效"
-          }
-        }
-      }
-    },
-    "Please confirm the notifications in the top-right corner, because without them, we won't be able to send you reminders once the timers finish.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Please confirm the notifications in the top-right corner, because without them, we won't be able to send you reminders once the timers finish."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请允许右上角的通知权限，否则计时结束后我们无法提醒你。"
-          }
-        }
-      }
-    },
-    "Position, size and appearance of the desktop widget.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Position, size and appearance of the desktop widget."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "桌面小组件的位置、大小与外观。"
-          }
-        }
-      }
-    },
-    "Preview": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preview"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "试听"
+            "value": "位置"
           }
         }
       }
@@ -880,6 +1050,40 @@
         }
       }
     },
+    "Regular": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regular"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常规"
+          }
+        }
+      }
+    },
+    "Relax Beat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relax Beat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放松节拍"
+          }
+        }
+      }
+    },
     "Reminder": {
       "extractionState": "manual",
       "localizations": {
@@ -910,40 +1114,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "提醒"
-          }
-        }
-      }
-    },
-    "Request": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Request"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请求授权"
-          }
-        }
-      }
-    },
-    "Reset Position": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset Position"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重置位置"
           }
         }
       }
@@ -1033,36 +1203,36 @@
         }
       }
     },
-    "Show always on desktop": {
+    "Size": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show always on desktop"
+            "value": "Size"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "始终显示在桌面"
+            "value": "尺寸"
           }
         }
       }
     },
-    "Show test notification": {
+    "Small": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show test notification"
+            "value": "Small"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "显示测试提醒"
+            "value": "小"
           }
         }
       }
@@ -1084,36 +1254,19 @@
         }
       }
     },
-    "Solid": {
+    "Sounds": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solid"
+            "value": "Sounds"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "实色"
-          }
-        }
-      }
-    },
-    "Standard macOS notification": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standard macOS notification"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "标准 macOS 通知"
+            "value": "声音"
           }
         }
       }
@@ -1220,36 +1373,19 @@
         }
       }
     },
-    "Test": {
+    "Ticking": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Test"
+            "value": "Ticking"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "测试"
-          }
-        }
-      }
-    },
-    "The interface and interaction specifications come from public static binary analysis, runtime pixel measurement, onboarding video frame extraction and frame-by-frame animation recording of DeskMinder 2.1.1. All code and assets are independently authored.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The interface and interaction specifications come from public static binary analysis, runtime pixel measurement, onboarding video frame extraction and frame-by-frame animation recording of DeskMinder 2.1.1. All code and assets are independently authored."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "界面与交互规格来自对 DeskMinder 2.1.1 的公开二进制静态分析、运行时像素测量、onboarding 视频抽帧与逐帧动画录制。代码与资源均为独立编写。"
+            "value": "滴答"
           }
         }
       }
@@ -1267,6 +1403,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "计时结束"
+          }
+        }
+      }
+    },
+    "Top": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顶部"
           }
         }
       }
@@ -1339,6 +1492,40 @@
         }
       }
     },
+    "Visit our Website": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visit our Website"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访问我们的网站"
+          }
+        }
+      }
+    },
+    "We're a small team, and your support helps us grow. Enjoying the app? Leave a review and share your feedback or ideas by email.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We're a small team, and your support helps us grow. Enjoying the app? Leave a review and share your feedback or ideas by email."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我们是一个小团队，你的支持让我们走得更远。用得顺手？留个评价，或者来信告诉我们你的想法。"
+          }
+        }
+      }
+    },
     "Widget": {
       "extractionState": "manual",
       "localizations": {
@@ -1356,70 +1543,53 @@
         }
       }
     },
-    "Widget behaviour and integrations.": {
+    "Widget Effect": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Widget behaviour and integrations."
+            "value": "Widget Effect"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "小组件行为与集成。"
+            "value": "小组件效果"
           }
         }
       }
     },
-    "Widget effect style": {
+    "Works great for ADHD to boost productivity.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Widget effect style"
+            "value": "Works great for ADHD to boost productivity."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "小组件效果样式"
+            "value": "尤其适合注意力不易集中的人提升效率。"
           }
         }
       }
     },
-    "Widget position": {
+    "Write blog post": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Widget position"
+            "value": "Write blog post"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "小组件位置"
-          }
-        }
-      }
-    },
-    "Widget screen": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Widget screen"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "小组件所在屏幕"
+            "value": "写一篇博客"
           }
         }
       }
@@ -1454,6 +1624,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "分钟计时"
+          }
+        }
+      }
+    },
+    "© 2026 Anchor. All Rights Reserved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "© 2026 Anchor. All Rights Reserved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "© 2026 Anchor. 保留所有权利。"
           }
         }
       }

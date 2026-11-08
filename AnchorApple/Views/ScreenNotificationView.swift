@@ -172,6 +172,9 @@ final class ScreenNotificationWindow: NSPanel {
 final class ScreenNotificationPresenter {
     static let shared = ScreenNotificationPresenter()
     private var windows: [ScreenNotificationWindow] = []
+    /// 对标 "Auto-close after 10 sec"：到点自动收掉，手动 Close / Esc 会取消
+    private var autoCloseTask: Task<Void, Never>?
+    private let autoCloseDelay: Duration = .seconds(10)
 
     var isPresenting: Bool { !windows.isEmpty }
 
@@ -219,9 +222,21 @@ final class ScreenNotificationPresenter {
             }
         }
         NSApp.activate(ignoringOtherApps: true)
+
+        // 对标设置页的 "Auto-close after 10 sec"
+        if AppSettings.shared.autoCloseNotification {
+            autoCloseTask?.cancel()
+            autoCloseTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: self?.autoCloseDelay ?? .seconds(10))
+                guard !Task.isCancelled else { return }
+                self?.dismiss()
+            }
+        }
     }
 
     func dismiss() {
+        autoCloseTask?.cancel()
+        autoCloseTask = nil
         guard !windows.isEmpty else { return }
         let closing = windows
         windows.removeAll()

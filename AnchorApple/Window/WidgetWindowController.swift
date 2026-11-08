@@ -71,9 +71,11 @@ final class WidgetWindowController {
         self.settings = settings
         self.bridge = bridge
         let root = LocalizedRoot(rebuildOnChange: false) {
-            WidgetRootView(bridge: bridge)
-                .environmentObject(timers)
-                .environmentObject(settings)
+            WidgetScaleRoot(settings: settings) {
+                WidgetRootView(bridge: bridge)
+                    .environmentObject(timers)
+                    .environmentObject(settings)
+            }
         }
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(origin: .zero, size: DMDesign.containerSize)
@@ -126,6 +128,10 @@ final class WidgetWindowController {
             panel.setFrameOrigin(NSPoint(x: x, y: screenH - topY - size.height))
             return
         }
+        if settings.widgetPosition != .custom {
+            applyLayout()
+            return
+        }
         let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1512, height: 950)
         let origin = NSPoint(
@@ -133,6 +139,37 @@ final class WidgetWindowController {
             y: visible.maxY - DMDesign.launchTopGap - size.height + buttonInset
         )
         panel.setFrameOrigin(origin)
+    }
+
+    /// 按设置页的 Monitor / Position 重新摆放（换屏 + 贴顶/贴底；Custom 只处理换屏）
+    func applyLayout() {
+        let size = DMDesign.containerSize
+        let screen = NSScreen.screens.first { $0.localizedName == settings.monitorName }
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        guard let screen else { return }
+        let visible = screen.visibleFrame
+
+        switch settings.widgetPosition {
+        case .top:
+            panel.setFrameOrigin(NSPoint(
+                x: visible.midX - size.width / 2,
+                y: visible.maxY - DMDesign.launchTopGap - size.height + buttonInset
+            ))
+        case .bottom:
+            panel.setFrameOrigin(NSPoint(
+                x: visible.midX - size.width / 2,
+                y: visible.minY + DMDesign.launchTopGap - buttonInset
+            ))
+        case .custom:
+            // 换了屏幕就把窗口挪到目标屏顶部，否则保持用户拖到的位置
+            if panel.screen !== screen {
+                panel.setFrameOrigin(NSPoint(
+                    x: visible.midX - size.width / 2,
+                    y: visible.maxY - DMDesign.launchTopGap - size.height + buttonInset
+                ))
+            }
+        }
     }
 
     // MARK: 拖拽
@@ -215,5 +252,17 @@ final class WidgetWindowController {
                 self.bridge.isEditing = false
             }
         }
+    }
+}
+
+/// Widget 页的 Size 滑杆：整体缩放内容。
+/// 锚点居中、只影响绘制与命中测试的变换，容器坐标系（800x106）与拖拽/拉伸逻辑不变。
+struct WidgetScaleRoot<Content: View>: View {
+    @ObservedObject var settings: AppSettings
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        content()
+            .scaleEffect(settings.widgetSize, anchor: .center)
     }
 }

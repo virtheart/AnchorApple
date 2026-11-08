@@ -31,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         LanguageManager.shared.onChange = { [weak self] in self?.syncWindowTitles() }
 
         widget = WidgetWindowController(timers: timers, settings: settings, bridge: bridge)
+        // Widget 页改了 Monitor / Position 就重新摆一次
+        settings.onLayoutChange = { [weak widget] in widget?.applyLayout() }
         bridge.openSettings = { [weak self] in self?.openSettings() }
         bridge.openHistory = { [weak self] in self?.openHistory() }
         widget?.show()
@@ -172,10 +174,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let size = DMDesign.settingsSize
             let window = makeGlassWindow(size: size)
             window.title = L("Settings")
-            host(SettingsRootView()
-                    .environmentObject(timers)
-                    .environmentObject(settings),
-                 in: window, size: size)
+            // 对标截图里每个页签的窗口高度不同，切页时连窗口一起调整
+            let root = SettingsRootView(onPaneHeightChange: { [weak window] height in
+                guard let window else { return }
+                // 等这一帧的 SwiftUI 布局结束再改窗口尺寸，否则承载视图会按旧高度重新居中
+                DispatchQueue.main.async {
+                    var frame = window.frame
+                    let top = frame.maxY
+                    frame.size.height = height
+                    frame.origin.y = top - height
+                    window.setFrame(frame, display: true, animate: false)
+                }
+            })
+            .environmentObject(timers)
+            .environmentObject(settings)
+            host(root, in: window, size: size)
             settingsWindow = window
         }
         settingsWindow?.makeKeyAndOrderFront(nil)

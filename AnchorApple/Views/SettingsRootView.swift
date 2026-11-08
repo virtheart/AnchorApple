@@ -1,7 +1,8 @@
 import SwiftUI
+import AppKit
 
-/// 按 DeskMinder 真实设置窗口截图重建：550x532pt、6 个图标+文字的工具栏 Tab、
-/// 浅灰背景、分组标题 + 说明 + 行 + 白色胶囊按钮 + 细分隔线。
+/// 设置窗口：6 个 Tab，逐页按对标 DeskMinder 真实截图还原
+/// （窗口 540x512pt、左右边距 32.5、行高 52.5、大标题 26pt）。
 struct SettingsRootView: View {
     @EnvironmentObject var timers: TimerManager
     @EnvironmentObject var settings: AppSettings
@@ -21,6 +22,10 @@ struct SettingsRootView: View {
     @State private var m4 = 25
     @State private var showPro = false
 
+    /// 交给 AppDelegate 把窗口高度调到当前页签的自然高度（对标截图每页高度不同）
+    var onPaneHeightChange: ((CGFloat) -> Void)?
+
+
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
     }
@@ -30,9 +35,10 @@ struct SettingsRootView: View {
             toolbar
             Divider().opacity(0.5)
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 20) { pane }
-                    .padding(.horizontal, 26)
-                    .padding(.vertical, 20)
+                VStack(alignment: .leading, spacing: 0) { pane }
+                    .padding(.horizontal, SettingsMetrics.hPadding)
+                    .padding(.top, selection.topPadding)
+                    .padding(.bottom, 24)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -40,37 +46,39 @@ struct SettingsRootView: View {
         // 背景交给窗口的 NSGlassEffectView（Liquid Glass），这里保持透明
         .background(Color.clear)
         .sheet(isPresented: $showPro) { ProPaywallView() }
+        .onChange(of: selection) { _, tab in onPaneHeightChange?(tab.windowHeight) }
+        .onAppear { onPaneHeightChange?(selection.windowHeight) }
     }
 
-    // MARK: 工具栏（对标：图标在上、文字在下，选中浅蓝底）
+    // MARK: 工具栏（图标在上、文字在下，选中浅色块）
 
     private var toolbar: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             ForEach(SettingsTab.allCases) { tab in
                 Button {
                     withAnimation(.easeOut(duration: 0.15)) { selection = tab }
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: tab.icon).font(.system(size: 19, weight: .regular))
-                        Text(tab.title).font(.system(size: 11, weight: .regular))
+                        Text(tab.title).font(.system(size: 12, weight: .regular))
                     }
-                    .frame(width: 84, height: 50)
-                    .foregroundStyle(selection == tab ? Color.accentColor : Color.primary.opacity(0.82))
+                    .frame(width: 84, height: 44)
+                    .foregroundStyle(selection == tab ? Color.accentColor : Color.primary.opacity(0.85))
                     .background {
                         if selection == tab {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .fill(.regularMaterial)
-                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.primary.opacity(0.10), lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(Color.primary.opacity(0.08), lineWidth: 1))
                         }
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 2)
-        .padding(.bottom, 8)
+        .padding(.top, 0)
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder
@@ -85,43 +93,11 @@ struct SettingsRootView: View {
         }
     }
 
-    // MARK: Shortcuts（真实截图逐项还原）
-
-    private var shortcutsPane: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            sectionHeader("General Shortcuts", "Click the button to start recording the shortcut.")
-            labeledRow("Open Widget") { recordButton("Record Shortcut") }
-            labeledRow("Cancel Last Reminder") { recordButton("Record Shortcut") }
-            sectionHeader("Fast Shortcuts", "Shortcuts for quickly creating reminders with a selected time.")
-            fastRow(minutes: $m1)
-            fastRow(minutes: $m2)
-            fastRow(minutes: $m3)
-            fastRow(minutes: $m4)
-        }
-    }
-
-    private func fastRow(minutes: Binding<Int>) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                TextField("", value: minutes, format: .number)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 58)
-                    .multilineTextAlignment(.center)
-                Text("min timer").font(.system(size: 15))
-                Spacer()
-                recordButton("Record Shortcut")
-            }
-            .padding(.vertical, 8)
-            Divider()
-        }
-    }
-
-    // MARK: General
+    // MARK: General（对标截图：Launch at Login / Sync with Apple Reminders）
 
     private var generalPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeader("General", "Widget behaviour and integrations.")
-            labeledRow("Language") {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsRow(label: "Language") {
                 Picker("", selection: languageBinding) {
                     Text("Follow System").tag(AppLanguage.system)
                     // 语言名用各自的母语写法，不随界面语言翻译
@@ -131,31 +107,28 @@ struct SettingsRootView: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .controlSize(.regular)
-                .frame(width: 148)
+                .frame(width: 160)
             }
-            toggleRow("Always on Desktop", isOn: $settings.alwaysOnDesktop)
-            toggleRow("Hide in fullscreen", isOn: $settings.hideInFullscreen)
-            toggleRow("Collapse widget on focus loss", isOn: $settings.collapseOnFocusLoss)
-            toggleRow("Animate tray icon", isOn: $settings.playDragSound)
-            Picker("Default creation type", selection: .constant(0)) {
-                Text("Reminder").tag(0)
-                Text("Task").tag(1)
+
+            SettingsRow(label: "Launch at Login") {
+                SettingsSwitch(isOn: $settings.launchAtLogin)
             }
-            .pickerStyle(.segmented).frame(maxWidth: 330)
-            Picker("Widget effect style", selection: .constant(0)) {
-                Text("Glass").tag(0)
-                Text("Solid").tag(1)
+
+            SettingsRow(label: "Sync with Apple Reminders", showsDivider: false) {
+                SettingsSwitch(isOn: $settings.syncWithReminders)
             }
-            .pickerStyle(.segmented).frame(maxWidth: 330)
-            toggleRow("Sync with Apple Reminders", isOn: $settings.syncWithReminders)
-            Text("Synchronizing with Apple Reminders will allow you to send reminders to your Apple Watch, iPhone, or iPad.")
-                .font(.system(size: 12)).foregroundStyle(.secondary)
-            HStack {
-                Text(planText)
-                    .font(.system(size: 13))
+            RowHint(text: "Synchronizing with Apple Reminders will allow you to send reminders to your Apple Watch, iPhone, or iPad.")
+
+            HStack(spacing: 10) {
+                Text(planText).font(.system(size: 13))
                 Spacer()
-                if !settings.isPro { Button("Get PRO") { showPro = true } }
+                if !settings.isPro {
+                    Button("Get PRO") { showPro = true }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
             }
+            .padding(.top, 4)
         }
     }
 
@@ -171,125 +144,358 @@ struct SettingsRootView: View {
     // MARK: Widget
 
     private var widgetPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeader("Widget", "Position, size and appearance of the desktop widget.")
-            toggleRow("Show always on desktop", isOn: $settings.alwaysOnDesktop)
-            toggleRow("Display full text in the widget", isOn: $settings.displayFullText)
-            toggleRow("Hide in fullscreen", isOn: $settings.hideInFullscreen)
-            labeledRow("Widget position") { recordButton("Reset Position") }
-            labeledRow("Widget screen") { recordButton("Main Display") }
+        VStack(alignment: .leading, spacing: 0) {
+            // 标题行右侧带「Hide in fullscreen」勾选
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Text("Widget").font(.system(size: SettingsMetrics.sectionTitleSize, weight: .bold))
+                    Spacer()
+                    MutedLabel(text: "Hide in fullscreen")
+                    SettingsCheckbox(isOn: $settings.hideInFullscreen)
+                }
+                .frame(height: SettingsMetrics.rowHeight)
+                SettingsDivider()
+            }
+
+            SettingsRow(label: "Always on Desktop") {
+                HStack(spacing: 10) {
+                    MutedLabel(text: "Animate Tray")
+                    SettingsSwitch(isOn: $settings.animateTray)
+                }
+            }
+
+            SettingsRow(label: "Default Type") {
+                Picker("", selection: $settings.defaultCreationType) {
+                    Text("Reminder").tag(0)
+                    Text("Task").tag(1)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 165)
+            }
+
+            SettingsRow(label: "Widget Effect") {
+                Picker("", selection: $settings.widgetEffect) {
+                    ForEach(WidgetEffect.allCases) { effect in
+                        Text(effect.title).tag(effect)
+                    }
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 195)
+            }
+
+            SettingsRow(label: "Monitor") {
+                Picker("", selection: monitorBinding) {
+                    ForEach(Self.screenNames, id: \.self) { name in
+                        Text(verbatim: name).tag(name)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.regular)
+                .frame(width: 195)
+            }
+
+            SettingsRow(label: "Position") {
+                Picker("", selection: $settings.widgetPosition) {
+                    ForEach(WidgetPosition.allCases) { position in
+                        Text(position.title).tag(position)
+                    }
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 195)
+            }
+
+            SettingsRow(label: "Size") {
+                LabelledSlider(value: $settings.widgetSize)
+            }
+
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Audio-Haptic Experiences")
+                        .font(.system(size: SettingsMetrics.rowLabelSize))
+                    Text("Adds tactile feedback on newer MacBook trackpads and sound while stretching the widget.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                SettingsSwitch(isOn: audioHapticsBinding)
+            }
+            .padding(.top, 14)
         }
+    }
+
+    private var audioHapticsBinding: Binding<Bool> {
+        Binding(get: { settings.audioHapticsEnabled },
+                set: { settings.audioHapticsEnabled = $0 })
+    }
+
+    /// 屏幕名列表：外接显示器 + 内建屏
+    private static var screenNames: [String] {
+        let names = NSScreen.screens.map(\.localizedName)
+        return names.isEmpty ? ["Main Display"] : names
+    }
+
+    /// 首次使用（monitorName 为空）时显示当前主屏，选中后写入具体名字
+    private var monitorBinding: Binding<String> {
+        Binding(get: {
+            let names = Self.screenNames
+            if names.contains(settings.monitorName) { return settings.monitorName }
+            return NSScreen.main?.localizedName ?? names.first ?? "Main Display"
+        }, set: { settings.monitorName = $0 })
     }
 
     // MARK: Notifications
 
     private var notificationsPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeader("Notifications", "Please confirm the notifications in the top-right corner, because without them, we won't be able to send you reminders once the timers finish.")
-            labeledRow("Allow Notifications") {
-                Button("Request") { Task { await NotificationService.shared.requestIfNeeded() } }
-                    .buttonStyle(.bordered)
+        VStack(spacing: 0) {
+            LaptopIllustration()
+                .padding(.top, 6)
+
+            HStack(spacing: 8) {
+                Text("Notifications style")
+                    .font(.system(size: SettingsMetrics.sectionTitleSize, weight: .semibold))
+                Image(systemName: "eye.circle.fill")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.tint)
             }
-            Picker("Notifications style", selection: $settings.notificationStyle) {
-                Text("Standard macOS notification").tag(0)
-                Text("Blur screen notification").tag(1)
+            .padding(.top, 4)
+
+            Picker("", selection: notificationStyleBinding) {
+                Text("Blur Screen").tag(0)
+                Text("Regular").tag(1)
             }
-            .pickerStyle(.radioGroup)
-            toggleRow("Play notification sound", isOn: $settings.playNotificationSound)
-            labeledRow("Test") {
-                Button("Show test notification") {
-                    let sample = TimerReminder(title: L("Call Alex"), duration: 1)
-                    if settings.usesBlurScreenNotification {
-                        ScreenNotificationPresenter.shared.present(timer: sample) { minutes in
-                            timers.create(title: sample.title,
-                                          duration: TimeInterval(minutes * 60),
-                                          mode: sample.mode)
-                        }
-                    } else {
-                        NotificationService.shared.fire(timer: sample, sound: settings.playNotificationSound)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 200)
+            .padding(.top, 12)
+
+            Text("Experience a sleek, consistent notification display that works even when Focus mode is enabled and notifications are restricted.")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 380)
+                .padding(.top, 16)
+
+            SettingsDivider().padding(.top, 22)
+
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text("Custom sound")
+                        .font(.system(size: SettingsMetrics.sectionTitleSize, weight: .semibold))
+                    Button {
+                        if settings.playNotificationSound { SoundManager.shared.play(.notification) }
+                    } label: {
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(.tint)
                     }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 12)
+                    SettingsSwitch(isOn: $settings.playNotificationSound)
                 }
-                .buttonStyle(.bordered)
+                .frame(height: SettingsMetrics.rowHeight)
+                SettingsDivider()
             }
+
+            HStack(spacing: 8) {
+                Text("Auto-close after 10 sec")
+                    .font(.system(size: SettingsMetrics.sectionTitleSize, weight: .semibold))
+                Spacer(minLength: 12)
+                SettingsSwitch(isOn: $settings.autoCloseNotification)
+            }
+            .frame(height: SettingsMetrics.rowHeight)
         }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// 截图里是 Blur Screen | Regular 两段；内部仍沿用 0=系统通知 / 1=全屏虚化
+    private var notificationStyleBinding: Binding<Int> {
+        Binding(get: { settings.usesBlurScreenNotification ? 0 : 1 },
+                set: { settings.notificationStyle = ($0 == 0) ? 1 : 0 })
     }
 
     // MARK: Focus
 
     private var focusPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeader("Focus", "Stay concentrated with background sounds. Choose the noise or rhythm that helps you enter the flow state.")
-            toggleRow("Play focus sound", isOn: $settings.playFocusSound)
-            ForEach(Array(settings.soundNames.enumerated()), id: \.offset) { index, name in
-                HStack {
-                    Image(systemName: index == settings.soundIndex ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(index == settings.soundIndex ? Color.accentColor : Color.secondary)
-                    Text(verbatim: name)
-                    Spacer()
-                    Button("Preview") { SoundManager.shared.play(.focus) }.buttonStyle(.borderless)
-                }
-                .onTapGesture { settings.soundIndex = index }
-                Divider()
+        VStack(alignment: .leading, spacing: 0) {
+            PaneHeader(title: "Focus Mode",
+                       subtitle: "Works great for ADHD to boost productivity.")
+
+            HStack {
+                Text("Sounds")
+                    .font(.system(size: SettingsMetrics.sectionTitleSize, weight: .bold))
+                Spacer()
+                SettingsSwitch(isOn: $settings.playFocusSound)
             }
+            .padding(.top, 24)
+
+            Text("Stay concentrated with background sounds. Choose the noise or rhythm that helps you enter the flow state.")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+
+            HStack(spacing: 9.5) {
+                ForEach(FocusSound.allCases) { sound in
+                    FocusSoundCard(sound: sound,
+                                   isSelected: settings.soundIndex == sound.rawValue,
+                                   isEnabled: settings.playFocusSound) {
+                        settings.soundIndex = sound.rawValue
+                        SoundManager.shared.play(sound.asset)
+                    }
+                }
+            }
+            .padding(.top, 16)
+
+            SettingsDivider().padding(.top, 26)
+
+            HStack(spacing: 7) {
+                Text("Display full text in the widget")
+                    .font(.system(size: SettingsMetrics.rowLabelSize))
+                MutedLabel(text: "(only for Tasks)")
+                Spacer(minLength: 8)
+                SettingsSwitch(isOn: $settings.displayFullText)
+            }
+            .frame(height: SettingsMetrics.rowHeight)
+
+            WidgetPreviewStrip()
+                .padding(.top, 16)
         }
+    }
+
+    // MARK: Shortcuts
+
+    private var shortcutsPane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("General Shortcuts")
+                    .font(.system(size: SettingsMetrics.sectionTitleSize, weight: .bold))
+                Text("Click the button to start recording the shortcut.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.bottom, 10)
+
+            SettingsRow(label: "Open Widget") { recordButton() }
+            SettingsRow(label: "Cancel Last Reminder") { recordButton() }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Fast Shortcuts")
+                    .font(.system(size: SettingsMetrics.sectionTitleSize, weight: .bold))
+                Text("Shortcuts for quickly creating reminders with a selected time.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 26)
+            .padding(.bottom, 10)
+
+            fastRow(minutes: $m1)
+            fastRow(minutes: $m2)
+            fastRow(minutes: $m3)
+            fastRow(minutes: $m4)
+        }
+    }
+
+    private func fastRow(minutes: Binding<Int>) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 16) {
+                TextField("", value: minutes, format: .number)
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.center)
+                    .font(.system(size: 14))
+                    .frame(width: 74, height: 30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.primary.opacity(0.06))
+                    )
+                Text("min timer").font(.system(size: SettingsMetrics.rowLabelSize))
+                Spacer()
+                recordButton()
+            }
+            .frame(height: SettingsMetrics.rowHeight)
+            SettingsDivider()
+        }
+    }
+
+    /// 系统 Liquid Glass 按钮样式（macOS 26+），不再自绘白胶囊
+    private func recordButton() -> some View {
+        Button("Record Shortcut") { }
+            .buttonStyle(.glass)
+            .controlSize(.regular)
     }
 
     // MARK: About
 
     private var aboutPane: some View {
-        VStack(spacing: 12) {
-            Spacer(minLength: 12)
-            AppGlyph(size: 92)
-            Text("Anchor").font(.system(size: 22, weight: .bold))
-            Text("Version \(appVersion)").font(.system(size: 12)).foregroundStyle(.secondary)
-            Divider().padding(.vertical, 8)
-            Text("The interface and interaction specifications come from public static binary analysis, runtime pixel measurement, onboarding video frame extraction and frame-by-frame animation recording of DeskMinder 2.1.1. All code and assets are independently authored.")
-                .font(.system(size: 12)).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center).frame(maxWidth: 380)
-            Spacer()
+        VStack(spacing: 0) {
+            AppGlyph(size: 98)
+                .shadow(color: Color.green.opacity(0.35), radius: 22)
+                .padding(.top, 6)
+
+            HStack(spacing: 8) {
+                Text("Anchor").font(.system(size: 26, weight: .bold))
+                Text(verbatim: settings.isPro ? "PRO" : "FREE")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.primary.opacity(0.10)))
+            }
+            .padding(.top, 16)
+
+            Text("Version \(appVersion)")
+                .font(.system(size: 15))
+                .foregroundStyle(.secondary)
+                .padding(.top, 6)
+
+            Text("© 2026 Anchor. All Rights Reserved.")
+                .font(.system(size: 13))
+                .foregroundStyle(.tertiary)
+                .padding(.top, 4)
+
+            SettingsDivider().padding(.top, 22)
+
+            Text("We're a small team, and your support helps us grow. Enjoying the app? Leave a review and share your feedback or ideas by email.")
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 400)
+                .padding(.vertical, 22)
+
+            SettingsDivider()
+
+            HStack(spacing: 10) {
+                Button {
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Visit our Website")
+                        Image(systemName: "arrow.up.forward.square")
+                    }
+                    .font(.system(size: 13))
+                    .foregroundStyle(.tint)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                aboutButton("App Review")
+                aboutButton("Contact us")
+            }
+            .padding(.top, 18)
         }
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: 通用行组件
-
-    private func sectionHeader(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: 17, weight: .bold))
-            Text(subtitle).font(.system(size: 13)).foregroundStyle(.secondary)
-        }
-        .padding(.top, 4)
-    }
-
-    private func labeledRow<A: View>(_ title: LocalizedStringKey, @ViewBuilder accessory: () -> A) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(title).font(.system(size: 15))
-                Spacer()
-                accessory()
-            }
-            .padding(.vertical, 10)
-            Divider()
-        }
-    }
-
-    private func toggleRow(_ title: LocalizedStringKey, isOn: Binding<Bool>) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(title).font(.system(size: 15))
-                Spacer()
-                Toggle("", isOn: isOn).labelsHidden()
-            }
-            .padding(.vertical, 8)
-            Divider()
-        }
-    }
-
-    /// 系统 Liquid Glass 按钮样式（macOS 26+），不再自绘白胶囊
-    private func recordButton(_ title: LocalizedStringKey) -> some View {
+    private func aboutButton(_ title: LocalizedStringKey) -> some View {
         Button(title) { }
-            .buttonStyle(.glass)
-            .controlSize(.regular)
+            .buttonStyle(.plain)
+            .font(.system(size: 13))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.primary.opacity(0.10))
+            )
     }
 }
 
@@ -312,6 +518,30 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .focus: return "Focus"
         case .shortcuts: return "Shortcuts"
         case .about: return "About"
+        }
+    }
+
+    /// 窗口高度：对标截图每个页签高度不同（这里是「对标高度 + 工具栏差值 + 我们的额外行」）
+    var windowHeight: CGFloat {
+        switch self {
+        case .general: return 356
+        case .widget: return 524
+        case .notifications: return 508
+        case .focus: return 552
+        case .shortcuts: return 560
+        case .about: return 512
+        }
+    }
+
+    /// 内容区顶部留白（对标逐页实测：General 24 / Widget 10 / Focus 34 …）
+    var topPadding: CGFloat {
+        switch self {
+        case .general: return 24
+        case .widget: return 10
+        case .notifications: return 30
+        case .focus: return 34
+        case .shortcuts: return 26
+        case .about: return 26
         }
     }
 

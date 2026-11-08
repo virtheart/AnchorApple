@@ -159,7 +159,7 @@ enum DMDesign {
     static let timePreviewOffsetX: CGFloat = 24
     static let timeFieldWidth: CGFloat = 34
 
-    // MARK: 设置窗口（真实截图 550x532pt）
+    // MARK: 设置窗口（对标截图 1100px = 2x → 550pt 宽，高度按页签自适应）
 
     static let settingsSize = CGSize(width: 550, height: 532)
     static let settingsBackground = Color(red: 0.93, green: 0.93, blue: 0.94)
