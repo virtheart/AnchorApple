@@ -138,3 +138,57 @@ final class GlassContainerView: NSView {
         maskCacheSize = size
     }
 }
+
+// MARK: - 统一玻璃表面（冗余清理 B 档）
+
+extension VisualEffectBlur {
+    /// widget 深色玻璃的唯一参数入口。材质 / 混合模式 / tint / overlay 的取值是
+    /// 逐点像素标定出来的（见 DESIGN_SPEC §6），原先在 4 个 SwiftUI 视图里各写一遍，
+    /// 改一处漏一处就会颜色漂移，故收归到这里。
+    /// 注意：全屏提醒用 `.underWindowBackground` + 纵向蒙版，刻意不走这里。
+    static func widgetGlass(cornerRadius: CGFloat) -> VisualEffectBlur {
+        VisualEffectBlur(material: .hudWindow,
+                         blendingMode: .behindWindow,
+                         tintAlpha: DMDesign.glassTintAlpha,
+                         overlayAlpha: DMDesign.glassOverlayAlpha,
+                         cornerRadius: cornerRadius)
+    }
+}
+
+/// 胶囊 / 按钮形态：背景 → 裁剪 → 1pt 描边，三段顺序固定。
+/// **阴影刻意不放在这里**：GlassPill 的到期时刻预览气泡必须挂在裁剪之后、
+/// 阴影之前，让外层投影连气泡一起罩住；调用方按原顺序自行追加 `.shadow`。
+struct GlassCapsule<S: Shape>: ViewModifier {
+    let shape: S
+    let blurCornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .background(VisualEffectBlur.widgetGlass(cornerRadius: blurCornerRadius))
+            .clipShape(shape)
+            .overlay(shape.stroke(DMDesign.pillStroke, lineWidth: 1))
+    }
+}
+
+/// 气泡形态：裁剪只作用于玻璃背景，内容不被裁，也没有描边；blur 圆角恒为 0。
+/// 圆角 / 尾巴形状由调用方给，与胶囊形态的「整块内容一起裁」不同。
+struct GlassBubble<S: Shape>: ViewModifier {
+    let shape: S
+
+    func body(content: Content) -> some View {
+        content.background(
+            VisualEffectBlur.widgetGlass(cornerRadius: 0)
+                .clipShape(shape)
+        )
+    }
+}
+
+extension View {
+    func glassCapsule<S: Shape>(shape: S, blurCornerRadius: CGFloat) -> some View {
+        modifier(GlassCapsule(shape: shape, blurCornerRadius: blurCornerRadius))
+    }
+
+    func glassBubble<S: Shape>(shape: S) -> some View {
+        modifier(GlassBubble(shape: shape))
+    }
+}

@@ -189,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func syncWidgetVisibility() {
         guard let widget else { return }
         if settings.menuBarMode || !settings.alwaysOnDesktop {
-            widget.panel.orderOut(nil)
+            widget.hide()
         } else {
             widget.show()
         }
@@ -209,8 +209,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 快捷键：widget 可见就藏起来，不可见就唤出来（对标"随时需要就能打开"）
     private func toggleWidgetVisibility() {
         guard let widget else { return }
-        if widget.panel.isVisible {
-            widget.panel.orderOut(nil)
+        if widget.isVisible {
+            widget.hide()
         } else {
             revealWidget()
         }

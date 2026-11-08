@@ -78,14 +78,7 @@ struct RingTooltip: View {
         .padding(.horizontal, 10)
         .frame(height: DMDesign.tooltipHeight + DMDesign.tooltipTailHeight)
         .frame(maxWidth: DMDesign.tooltipMaxWidth)
-        .background(
-            VisualEffectBlur(material: .hudWindow,
-                             blendingMode: .behindWindow,
-                             tintAlpha: DMDesign.glassTintAlpha,
-                             overlayAlpha: DMDesign.glassOverlayAlpha,
-                             cornerRadius: 0)
-            .clipShape(TooltipShape(arrow: arrow))
-        )
+        .glassBubble(shape: TooltipShape(arrow: arrow))
         .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
         .allowsHitTesting(false)
     }
@@ -109,15 +102,8 @@ struct TimePreviewBubble: View {
             .monospacedDigit()
             .frame(width: DMDesign.timePreviewSize.width,
                    height: DMDesign.timePreviewSize.height)
-            .background(
-                VisualEffectBlur(material: .hudWindow,
-                                 blendingMode: .behindWindow,
-                                 tintAlpha: DMDesign.glassTintAlpha,
-                                 overlayAlpha: DMDesign.glassOverlayAlpha,
-                                 cornerRadius: 0)
-                .clipShape(RoundedRectangle(cornerRadius: DMDesign.timePreviewRadius,
-                                            style: .continuous))
-            )
+            .glassBubble(shape: RoundedRectangle(cornerRadius: DMDesign.timePreviewRadius,
+                                                 style: .continuous))
             .shadow(color: .black.opacity(0.28), radius: 5, y: 2)
             .allowsHitTesting(false)
     }

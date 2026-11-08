@@ -99,9 +99,8 @@ struct GlassPill: View {
             onEdit()
         }
         .onAppear { appearedAt = Date() }
-        .background(glass)
-        .clipShape(RubberShape(pinch: pinch))
-        .overlay(RubberShape(pinch: pinch).stroke(DMDesign.pillStroke, lineWidth: 1))
+        .glassCapsule(shape: RubberShape(pinch: pinch),
+                      blurCornerRadius: DMDesign.pillHeight / 2)
         // 手动输入分钟数时，胶囊上方浮出到期时刻预览（对标截图 "20:46" 气泡）。
         // 必须挂在 clipShape 之后，否则会被胶囊的圆角剪掉。
         .overlay(alignment: .topLeading) {
@@ -182,9 +181,9 @@ struct GlassPill: View {
             minuteText
         }
         .padding(.horizontal, 8)
-        .frame(height: 30)
+        .frame(height: DMDesign.timeBlockHeight)
         .background(
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
+            RoundedRectangle(cornerRadius: DMDesign.timeBlockCornerRadius, style: .continuous)
                 .fill(Color.white.opacity(bridge.isEditing ? 0.10 : 0.0))
         )
         // 对标 `gradientBorder`：切模式时的一道光。只在「图标 + N min」这一块里扫，
@@ -206,7 +205,7 @@ struct GlassPill: View {
                     // u=0 时整条光带在块左外侧，u=1 时在右外侧
                     .offset(x: sweep * (w + band) - band, y: -h * 0.6)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DMDesign.timeBlockCornerRadius, style: .continuous))
             .allowsHitTesting(false)
         }
     }
@@ -312,7 +311,7 @@ struct GlassPill: View {
             .rotationEffect(.degrees(isTask ? 0 : 75))
         }
         .frame(width: DMDesign.clockSize, height: DMDesign.clockSize)
-        .animation(.spring(response: 0.34, dampingFraction: 0.66), value: isTask)
+        .animation(DMDesign.modeSwitchAnimation, value: isTask)
     }
 
     /// 模式切换全程静音：声音只属于 ||| 拉伸手势，这里只保留触觉反馈和光扫。
@@ -327,7 +326,7 @@ struct GlassPill: View {
     /// **方向跟着切换方向走** —— 切到 Task 从左扫到右，切回 Reminder 从右扫到左。
     private func runSweep(forward: Bool) {
         sweep = forward ? 0 : 1
-        withAnimation(.easeInOut(duration: DMDesign.sweepDuration)) {
+        withAnimation(DMDesign.sweepAnimation) {
             sweep = forward ? 1 : 0
         }
     }
@@ -416,14 +415,6 @@ struct GlassPill: View {
         // 只挪视觉位置：padding 加在手势之后，命中区仍是 18x24 的「|||」本身
         .padding(.trailing, DMDesign.handleTrailingInset)
     }
-
-    private var glass: some View {
-        VisualEffectBlur(material: .hudWindow,
-                         blendingMode: .behindWindow,
-                         tintAlpha: DMDesign.glassTintAlpha,
-                         overlayAlpha: DMDesign.glassOverlayAlpha,
-                         cornerRadius: DMDesign.pillHeight / 2)
-    }
 }
 
 /// 真实对标：40x34pt 近黑圆角方形「×」，细图标 + 柔和投影
@@ -441,15 +432,8 @@ struct CloseButton: View {
                 .font(.system(size: 11, weight: .regular))
                 .foregroundStyle(.white)
                 .frame(width: max(0, width), height: DMDesign.closeSize.height)
-                .background(
-                    VisualEffectBlur(material: .hudWindow,
-                                     blendingMode: .behindWindow,
-                                     tintAlpha: DMDesign.glassTintAlpha,
-                                     overlayAlpha: DMDesign.glassOverlayAlpha,
-                                     cornerRadius: DMDesign.closeCornerRadius)
-                )
-                .clipShape(shape)
-                .overlay(shape.stroke(DMDesign.pillStroke, lineWidth: 1))
+                .glassCapsule(shape: shape,
+                              blurCornerRadius: DMDesign.closeCornerRadius)
                 .shadow(color: DMDesign.glassShadow,
                         radius: DMDesign.glassShadowRadius,
                         y: DMDesign.glassShadowY)

@@ -101,6 +101,10 @@ enum DMDesign {
     /// 272ms 到位、过冲 2px、~500ms 收敛。胶囊收缩比按钮快约 2.7 倍。
     static let closeAnimation = Animation.timingCurve(0.25, 1.15, 0.35, 1, duration: 0.52)
     static let closeTravel: CGFloat = 71
+    /// 编辑态时间块（图标 + N min）的高度 / 圆角。取自视图里原来的硬编码
+    /// 30 / 15，提取后与逐帧实测保持一致，不再出现「常量写 16、视图写 15」的冲突。
+    static let timeBlockHeight: CGFloat = 30
+    static let timeBlockCornerRadius: CGFloat = 15
     /// 切模式时的光扫（对标 `gradientBorder`）：高光**只在这块内扫**，
     /// 不是整条胶囊。band 相对块宽，0/1 两个进度值分别让光带完全停在块外。
     /// 方向随切换方向：切到 Task 左→右，切回 Reminder 右→左。
@@ -200,6 +204,10 @@ enum DMDesign {
 
     static let expandAnimation = Animation.timingCurve(0.34, 1.62, 0.64, 1, duration: 0.40)
     static let collapseAnimation = Animation.timingCurve(0.34, 1.56, 0.64, 1, duration: 0.34)
+    /// 模式图标切换：旧图标缩小旋转淡出 / 新图标放大淡入
+    static let modeSwitchAnimation = Animation.spring(response: 0.34, dampingFraction: 0.66)
+    /// 时间块内的光扫；时长与 sweepDuration 共用一份
+    static let sweepAnimation = Animation.easeInOut(duration: sweepDuration)
     static let pressScale: CGFloat = 0.93
 
     static let freeTimerLimit = 5

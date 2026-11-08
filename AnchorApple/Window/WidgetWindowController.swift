@@ -104,6 +104,9 @@ final class WidgetWindowController {
     }
 
     func show() { panel.orderFrontRegardless() }
+    func hide() { panel.orderOut(nil) }
+    /// 桌面 widget 的显隐统一由 controller 管，AnchorApp 不再直接碰 panel
+    var isVisible: Bool { panel.isVisible }
 
     /// 只让面板成为 key window，保证标题输入框能拿到键盘焦点；不改变 frame
     func focus() {
