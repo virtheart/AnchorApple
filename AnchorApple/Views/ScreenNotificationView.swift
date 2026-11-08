@@ -41,10 +41,12 @@ struct ScreenNotificationView: View {
 
             // 同走向的极轻压暗：只在底部叠一点，让白字压得住，
             // 顶部完全透明——这里不能用 RadialGradient，那会变成四角发黑的整屏灰。
+            // 走向和虚化蒙版保持同一条斜率，避免"雾还浓、暗却没了"的割裂感。
             LinearGradient(stops: [
-                .init(color: .clear, location: 0.30),
-                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.35), location: 0.62),
-                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.75), location: 0.82),
+                .init(color: .clear, location: 0.18),
+                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.18), location: 0.40),
+                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.45), location: 0.62),
+                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.72), location: 0.82),
                 .init(color: .black.opacity(DMDesign.reminderDimBottom), location: 1.0),
             ], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
