@@ -66,6 +66,11 @@ enum DMDesign {
     static let handleBarHeight: CGFloat = 11
     static let handleBarSpacing: CGFloat = 3
     static let handleBarOpacity: Double = 0.65
+    /// 「|||」右侧留白要和左侧时钟图标对齐：
+    /// 左侧 = 外层 6 + 时间块 8 = 14pt；`|||` 在 18pt 框里居中，两侧各余 2.25pt。
+    /// 实测时钟描边外缘落在 13.5pt（抗锯齿比布局框早 0.5pt），所以补 5.25pt 后
+    /// 两侧视觉外缘都是 13.5pt（用户实测纠错）。
+    static let handleTrailingInset: CGFloat = 5.25
     /// 对标「1 min」是细字重小字，不是 medium 大字
     static let minuteTextSize: CGFloat = 11.5
 

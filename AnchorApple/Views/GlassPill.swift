@@ -361,6 +361,8 @@ struct GlassPill: View {
                     if AppSettings.shared.playDragSound { SoundManager.shared.play(.drag) }
                 }
         )
+        // 只挪视觉位置：padding 加在手势之后，命中区仍是 18x24 的「|||」本身
+        .padding(.trailing, DMDesign.handleTrailingInset)
     }
 
     private var glass: some View {
