@@ -1,12 +1,22 @@
 import SwiftUI
 
+/// 每个圆环在容器坐标系里的中心 x（悬停提示要按圆环位置摆尾巴 + 做边缘夹取）
+struct RingCentersKey: PreferenceKey {
+    static var defaultValue: [UUID: CGFloat] = [:]
+    static func reduce(value: inout [UUID: CGFloat], nextValue: () -> [UUID: CGFloat]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
 /// 对标提交（回车 / ↑）后的白色进度圆环：
 /// 深色内圆 + 白色粗描边（剩余比例，顶部留缺口）+ 剩余分钟数。
-/// hover 显示「标题 · 剩余时间」tooltip，右上角出现小 × 可删除。
+/// hover 时右上角浮出小 × 可删除，同时由外层绘制「标题 · 剩余时间」气泡提示
+/// （对标 `_hoveredTimerId` + `TooltipShape`，不是系统 tooltip）。
 struct CountdownRing: View {
     let timer: TimerReminder
     let now: Date
     var onDelete: () -> Void
+    var onHoverChange: (Bool) -> Void = { _ in }
 
     @State private var hovered = false
 
@@ -33,7 +43,16 @@ struct CountdownRing: View {
         }
         .frame(width: DMDesign.countdownRingSize, height: DMDesign.countdownRingSize)
         .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-        .onHover { hovered = $0 }
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: RingCentersKey.self,
+                                       value: [timer.id: proxy.frame(in: .named("widgetSpace")).midX])
+            }
+        )
+        .onHover { inside in
+            hovered = inside
+            onHoverChange(inside)
+        }
         .overlay(alignment: .topTrailing) {
             if hovered {
                 Button(action: onDelete) {
@@ -47,6 +66,5 @@ struct CountdownRing: View {
                 .offset(x: 4, y: -4)
             }
         }
-        .help("\(timer.title) · \(TimerReminder.mmss(timer.remaining(at: now)))")
     }
 }

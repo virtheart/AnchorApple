@@ -18,7 +18,14 @@ struct GlassPill: View {
     @State private var dragBase: Int = 1
     @State private var lastHapticMinute: Int = 0
     @State private var dragStartGlobalX: CGFloat = 0
+    /// 对标 `_isEditingTime` / `_timeInputText` / `_timeFieldFocused`
+    @State private var isEditingTime = false
+    @State private var timeInput: String = ""
     @FocusState private var focused: Bool
+    @FocusState private var timeFocused: Bool
+    /// 胶囊刚出现的瞬间，点「+」的那次 mouseUp 会被 SwiftUI 重新命中到新出现的胶囊上，
+    /// 导致「刚建好就直接进了编辑态」。用出现时间挡掉前 0.25s 的点击。
+    @State private var appearedAt = Date()
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -27,6 +34,11 @@ struct GlassPill: View {
     }()
 
     private var displayMinutes: Int { stretchMinutes ?? Int(timer.duration / 60) }
+    /// 手动输入中的分钟数（用于上方到期时刻预览）
+    private var typedMinutes: Int {
+        let value = Int(timeInput.trimmingCharacters(in: .whitespaces)) ?? displayMinutes
+        return min(DMDesign.maxManualMinutes, max(1, value))
+    }
     /// 逐帧 OCR 确认：胶囊里的「· 23:57」「· 00:03」是到期时刻
     private var fireTime: Date {
         stretchMinutes != nil
@@ -38,8 +50,6 @@ struct GlassPill: View {
     var body: some View {
         HStack(spacing: 0) {
             timeBlock
-                .contentShape(Rectangle())
-                .onTapGesture { toggleMode() }
 
             if bridge.isEditing {
                 TextField(placeholder, text: $title)
@@ -66,9 +76,29 @@ struct GlassPill: View {
         }
         .padding(.horizontal, 6)
         .frame(width: max(0, width), height: DMDesign.pillHeight)
+        // 非编辑态点胶囊空白处（不是手柄）进入编辑：对标点一下胶囊即出现
+        // "Reminder..." 输入框。图标/分钟数有自己的手势，优先消费。
+        .contentShape(RoundedRectangle(cornerRadius: DMDesign.pillHeight / 2, style: .continuous))
+        .onTapGesture {
+            guard !bridge.isEditing,
+                  Date().timeIntervalSince(appearedAt) > 0.25 else { return }
+            bridge.isEditing = true
+            onEdit()
+        }
+        .onAppear { appearedAt = Date() }
         .background(glass)
         .clipShape(RubberShape(pinch: pinch))
         .overlay(RubberShape(pinch: pinch).stroke(DMDesign.pillStroke, lineWidth: 1))
+        // 手动输入分钟数时，胶囊上方浮出到期时刻预览（对标截图 "20:46" 气泡）。
+        // 必须挂在 clipShape 之后，否则会被胶囊的圆角剪掉。
+        .overlay(alignment: .topLeading) {
+            if isEditingTime {
+                TimePreviewBubble(date: Date().addingTimeInterval(Double(typedMinutes) * 60))
+                    .offset(x: DMDesign.timePreviewOffsetX,
+                            y: -(DMDesign.timePreviewSize.height + DMDesign.timePreviewGap))
+                    .transition(.opacity)
+            }
+        }
         .shadow(color: DMDesign.glassShadow,
                 radius: DMDesign.glassShadowRadius,
                 y: DMDesign.glassShadowY)
@@ -76,6 +106,8 @@ struct GlassPill: View {
             if editing {
                 title = (timer.title == "New Reminder" || timer.title == "New Task") ? "" : timer.title
                 focused = true
+            } else {
+                isEditingTime = false
             }
         }
         .animation(DMDesign.expandAnimation, value: bridge.isEditing)
@@ -83,15 +115,17 @@ struct GlassPill: View {
 
     // MARK: 时间块 / 模式切换
 
-    /// 对标编辑态：图标 + N min 被一个略亮的内嵌圆角块包住，
-    /// 点它在 Reminder(时钟 / Reminder...) 与 Task(对勾 / Task...) 之间切换。
+    /// 对标编辑态：图标 + N min 被一个略亮的内嵌圆角块包住。
+    /// 两个热区是分开的（用户实测纠错）：
+    ///   点图标 → 只在 Reminder(时钟 / Reminder...) 与 Task(对勾 / Task...) 之间切换模式；
+    ///   点数字 → 数字变成可输入的分钟数（`_isEditingTime`），上方浮出到期时刻预览。
+    /// 非编辑态点它们只是进入编辑态，不会顺手把模式改成 Task。
     private var timeBlock: some View {
         HStack(spacing: 7) {
             modeBadge
-            Text("\(displayMinutes) min")
-                .font(.system(size: DMDesign.minuteTextSize, weight: .regular))
-                .foregroundStyle(.white)
-                .fixedSize()
+                .contentShape(Circle())
+                .onTapGesture { tapIcon() }
+            minuteText
         }
         .padding(.horizontal, 8)
         .frame(height: 30)
@@ -99,6 +133,68 @@ struct GlassPill: View {
             RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .fill(Color.white.opacity(bridge.isEditing ? 0.10 : 0.0))
         )
+    }
+
+    @ViewBuilder
+    private var minuteText: some View {
+        if isEditingTime {
+            TextField("", text: $timeInput)
+                .textFieldStyle(.plain)
+                .font(.system(size: DMDesign.minuteTextSize, weight: .regular))
+                .foregroundStyle(.white)
+                .monospacedDigit()
+                .frame(width: DMDesign.timeFieldWidth)
+                .focused($timeFocused)
+                .onSubmit { commitTimeEdit() }
+                .onChange(of: timeInput) { _, new in
+                    let digits = String(new.filter(\.isNumber).prefix(3))
+                    if digits != new { timeInput = digits }
+                }
+                .onChange(of: timeFocused) { _, isFocused in
+                    if !isFocused { commitTimeEdit() }
+                }
+        } else {
+            Text("\(displayMinutes) min")
+                .font(.system(size: DMDesign.minuteTextSize, weight: .regular))
+                .foregroundStyle(.white)
+                .fixedSize()
+                .contentShape(Rectangle())
+                .onTapGesture { tapMinute() }
+        }
+    }
+
+    /// 点图标：编辑态才切换 Reminder/Task，非编辑态先把编辑态打开
+    private func tapIcon() {
+        guard bridge.isEditing else {
+            bridge.isEditing = true
+            onEdit()
+            return
+        }
+        toggleMode()
+    }
+
+    /// 点分钟数：进入手动输入（`_shouldFocusTimeField`），而非切换模式
+    private func tapMinute() {
+        guard bridge.isEditing else {
+            bridge.isEditing = true
+            onEdit()
+            return
+        }
+        timeInput = "\(displayMinutes)"
+        isEditingTime = true
+        // 同一个 runloop 里 TextField 还没出现，异步再抢焦点
+        DispatchQueue.main.async { timeFocused = true }
+    }
+
+    private func commitTimeEdit() {
+        guard isEditingTime else { return }
+        let minutes = typedMinutes
+        isEditingTime = false
+        timeFocused = false
+        if minutes != Int(timer.duration / 60) {
+            timers.updateDuration(id: timer.id, minutes: minutes)
+        }
+        focused = true
     }
 
     @ViewBuilder
@@ -129,10 +225,6 @@ struct GlassPill: View {
     private func toggleMode() {
         let next: TimerMode = timer.mode == .task ? .reminder : .task
         timers.setMode(id: timer.id, mode: next)
-        if !bridge.isEditing {
-            bridge.isEditing = true
-            onEdit()
-        }
         if AppSettings.shared.hapticFeedback { HapticsService.tick() }
     }
 

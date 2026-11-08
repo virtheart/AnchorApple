@@ -22,6 +22,13 @@ struct WidgetRootView: View {
     @State private var displayedDraft: TimerReminder?
     @State private var stretchDx: CGFloat?
     @State private var stretchMinutes: Int?
+    /// 抛物线让位的动画进度：0 → 1，由 ArcLiftEffect 的 animatableData 逐帧插值。
+    /// 只有「已有圆环 + 新建草稿」时才启动；提交/关闭是纯水平，不动它。
+    @State private var arcProgress: CGFloat = 1
+    @State private var arcAmplitude: CGFloat = 0
+    /// 悬停中的已提交圆环（对标 `_hoveredTimerId`）与其在容器里的中心 x
+    @State private var hoveredRingID: UUID?
+    @State private var ringCenters: [UUID: CGFloat] = [:]
 
     private let expandAnimation = Animation.timingCurve(0.34, 1.62, 0.64, 1, duration: 0.40)
 
@@ -61,7 +68,13 @@ struct WidgetRootView: View {
                 ForEach(rings) { item in
                     CountdownRing(timer: item, now: timers.now) {
                         timers.delete(id: item.id)
+                    } onHoverChange: { inside in
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            if inside { hoveredRingID = item.id }
+                            else if hoveredRingID == item.id { hoveredRingID = nil }
+                        }
                     }
+                    .modifier(ArcLiftEffect(progress: arcProgress, amplitude: arcAmplitude))
                     .padding(.leading, DMDesign.elementGap)
                 }
 
@@ -95,7 +108,13 @@ struct WidgetRootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .coordinateSpace(name: "widgetSpace")
+        .onPreferenceChange(RingCentersKey.self) { ringCenters = $0 }
         .background(Color.clear)
+        .overlay(alignment: .topLeading) { ringTooltip }
+        .onChange(of: rings.map(\.id)) { _, ids in
+            if let hovered = hoveredRingID, !ids.contains(hovered) { hoveredRingID = nil }
+        }
         .onAppear {
             displayedDraft = timers.draft
             expansion = timers.draft == nil ? 0 : 1
@@ -104,7 +123,19 @@ struct WidgetRootView: View {
             if let id = newID, let d = timers.active.first(where: { $0.id == id }) {
                 displayedDraft = d
                 isClosing = false
+                // 已有圆环时新建草稿：圆环走抛物线上凸让位（视频逐帧实测）。
+                // 先无动画归零，再和扩张用同一条曲线一起跑到 1，
+                // ArcLiftEffect 会在每帧按 4u(1-u) 现算偏移。
+                let hasRings = !rings.isEmpty
+                arcProgress = 0
+                arcAmplitude = hasRings ? DMDesign.ringArcLift : 0
+                // 视频实测相对启动：上凸峰值 ~134ms、~330ms 归零，而水平回弹要
+                // ~530ms 才收敛 —— 弧线必须在整体回弹结束前就收完，所以 y 用一条
+                // 「前期猛冲 + 长尾回落」的非对称曲线（见 DMDesign.ringArcAnimation）。
                 withAnimation(expandAnimation) { expansion = 1 }
+                withAnimation(DMDesign.ringArcAnimation) {
+                    arcProgress = 1
+                }
             } else {
                 // 点 × 删除草稿、或回车/↑ 提交 -> 同一套收起动画
                 isClosing = true
@@ -118,6 +149,30 @@ struct WidgetRootView: View {
                     isClosing = false
                 }
             }
+        }
+    }
+
+    /// 悬停圆环时的「标题 · 剩余时间」气泡（对标 TooltipShape + _isWindowInUpperHalf）：
+    /// 窗口在屏幕上半区 → 气泡落在圆环下方、尾巴朝上；下半区 → 翻到上方、尾巴朝下。
+    /// 尾巴按圆环中心对位，气泡整体再夹在容器内不被裁掉。
+    @ViewBuilder
+    private var ringTooltip: some View {
+        if let id = hoveredRingID,
+           let centerX = ringCenters[id],
+           let timer = rings.first(where: { $0.id == id }) {
+            let below = bridge.isWindowInUpperHalf
+            let tip = RingTooltip(title: timer.title,
+                                  time: TimerReminder.mmss(timer.remaining(at: timers.now)),
+                                  arrow: below ? .up : .down)
+            let width = tip.width
+            let x = min(max(centerX, width / 2 + 10),
+                        DMDesign.containerSize.width - width / 2 - 10)
+            let ringCenterY = DMDesign.containerSize.height / 2
+            let tipHeight = DMDesign.tooltipHeight + DMDesign.tooltipTailHeight
+            let y = below
+                ? ringCenterY + DMDesign.countdownRingSize / 2 + DMDesign.tooltipGap + tipHeight / 2
+                : ringCenterY - DMDesign.countdownRingSize / 2 - DMDesign.tooltipGap - tipHeight / 2
+            tip.position(x: x, y: y)
         }
     }
 

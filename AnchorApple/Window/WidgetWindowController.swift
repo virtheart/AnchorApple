@@ -16,6 +16,13 @@ final class WidgetBridge: ObservableObject {
     var hoveringStretchHandle = false
     var openSettings: (@MainActor () -> Void)?
     var openHistory: (@MainActor () -> Void)?
+
+    /// 对标 `_isWindowInUpperHalf`：决定悬停提示气泡朝下还是朝上。
+    var isWindowInUpperHalf: Bool {
+        guard let panel = controller?.panel,
+              let screen = panel.screen ?? NSScreen.main else { return true }
+        return panel.frame.midY > screen.frame.midY
+    }
 }
 
 /// 对标 DeskMinder.FocusablePanel：无边框、透明、可成为 key 的 NSPanel。

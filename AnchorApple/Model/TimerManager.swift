@@ -165,10 +165,10 @@ final class TimerManager: ObservableObject {
         persist()
     }
 
-    /// 拉伸手柄调整时长（对标 RubberTimerBlock）
+    /// 拉伸手柄 / 手动输入调整时长（对标 RubberTimerBlock + maxManualMinutes）
     func updateDuration(id: UUID, minutes: Int) {
         guard let index = active.firstIndex(where: { $0.id == id }) else { return }
-        let clamped = max(1, min(120, minutes))
+        let clamped = max(1, min(DMDesign.maxManualMinutes, minutes))
         active[index].duration = TimeInterval(clamped * 60)
         active[index].fireDate = Date().addingTimeInterval(active[index].duration)
         NotificationService.shared.cancel(id: id)

@@ -99,8 +99,55 @@ enum DMDesign {
     /// 提交后的白色进度圆环
     static let countdownRingSize: CGFloat = 34
     static let countdownRingLineWidth: CGFloat = 3
+    /// 已有圆环时「再新建一个草稿」，圆环被挤到左边的过程中会先上凸再落回，
+    /// 走一条抛物线而不是纯水平平移。引导视频 1/60s 逐帧实测：
+    /// y 265 -> 257 -> 265（峰值 8px，圆环直径 84px 的 9.5%），
+    /// 峰值出现在动画约 54% 处，与 4u(1-u) 吻合；x 同时左移 210px 并回弹 20px。
+    /// 换算到 34pt 圆环：8/84 * 34 ≈ 3.2pt。
+    /// 注意：提交（胶囊变圆环）那段 y 恒定，是纯水平，不要加弧线。
+    static let ringArcLift: CGFloat = 3.2
+    /// 30fps 引导视频逐帧重测（10.366s 起，相对时间）：
+    ///   y 上凸 0.9→4.9→7.3→**7.7（134ms 峰值）**→6.5→5.3→4.1→2.5→1.8→1.3→0.7→0.3→0.15
+    ///   x 左移 10→64→97→155→184→**-211（233ms 过冲峰）**→回弹至 -192（534ms 收敛）
+    /// 即：弧线在 ~330ms 就归零，而水平回弹要到 ~530ms 才收敛 —— 弧线必须**早于整体回弹结束**。
+    /// 曲线是「快速上凸 + 长尾回落」（非对称），不是对称缓动：
+    /// 控制点 y 远大于 x → u 前期猛冲，峰值提前、尾段拖长。
+    /// 配合 4u(1-u)：峰值 ~120ms（含点击激活 47ms 延迟 ≈ 167ms），~260ms 归零。
+    /// 曲线要「峰值略早于中点、尾部收得住」——对称缓动会让峰值压到和
+    /// 水平过冲同一时刻，看起来像「回弹完了才抖一下」。
+    /// 控制点 (0.30,0.12,0.55,1) 配 0.28s：u=0.5 落在 41.6% 处 →
+    /// 峰值 ~116ms、~280ms 归零，而水平过冲峰在 ~216ms、收敛要 ~415ms，
+    /// 满足「弧线在整体回弹结束前就收完」。
+    static let ringArcAnimation = Animation.timingCurve(0.30, 0.12, 0.55, 1, duration: 0.28)
 
     static let accent = Color(red: 0.30, green: 0.72, blue: 0.40)
+
+    // MARK: 悬停提示 / 手动输入时间（二进制符号实证）
+
+    /// 对标二进制里的类型与字段：`TooltipShape` + `ArrowDirection` + `_hoverTask`
+    /// + `_hoveredTimerId` + `_isWindowInUpperHalf` —— 悬停圆环时自绘的气泡提示
+    /// （圆角矩形 + 指向圆环的三角尾），不是系统 `.help()` 的 tooltip。
+    /// 窗口在屏幕上半区 → 气泡在圆环下方（尾巴朝上）；下半区 → 气泡在上方（尾巴朝下）。
+    static let tooltipHeight: CGFloat = 22
+    static let tooltipRadius: CGFloat = 7
+    static let tooltipTailWidth: CGFloat = 11
+    static let tooltipTailHeight: CGFloat = 4
+    /// 圆环底边到气泡的间距（气泡高度不计尾尖）
+    static let tooltipGap: CGFloat = 4
+    static let tooltipFontSize: CGFloat = 11
+    static let tooltipMaxWidth: CGFloat = 190
+
+    /// 手动输入时间：`_isEditingTime` / `_timeInputText` / `_timeFieldFocused`
+    /// / `_shouldFocusTimeField` / `maxManualMinutes`
+    static let maxManualMinutes = 999
+    /// 输入时间时胶囊上方浮出的到期时刻气泡。
+    /// 对标截图 2x 实测：气泡 91x45px = 45.5x22.5pt、圆角 ~10px = 5pt、**无尾巴**、
+    /// 白字 cap 高 16px ≈ 8pt（≈12pt semibold）、距胶囊顶 ~3pt。
+    static let timePreviewSize = CGSize(width: 46, height: 22)
+    static let timePreviewRadius: CGFloat = 5
+    static let timePreviewGap: CGFloat = 4
+    static let timePreviewOffsetX: CGFloat = 24
+    static let timeFieldWidth: CGFloat = 34
 
     // MARK: 设置窗口（真实截图 550x532pt）
 
