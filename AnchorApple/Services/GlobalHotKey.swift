@@ -114,20 +114,6 @@ final class GlobalHotKeyManager {
         actions.removeValue(forKey: id)
     }
 
-    /// 存 / 取绑定
-    static func loadBinding(_ key: String, fallback: HotKeyBinding) -> HotKeyBinding {
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let binding = try? JSONDecoder().decode(HotKeyBinding.self, from: data) else {
-            return fallback
-        }
-        return binding
-    }
-
-    static func saveBinding(_ binding: HotKeyBinding, for key: String) {
-        guard let data = try? JSONEncoder().encode(binding) else { return }
-        UserDefaults.standard.set(data, forKey: key)
-    }
-
     private static let signature: OSType = 0x414E4348   // 'ANCH'
 
     /// Carbon 事件回调必须是 C 函数指针，所以走一个静态表查回 Swift 闭包

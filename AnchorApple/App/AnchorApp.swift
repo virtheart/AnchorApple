@@ -57,7 +57,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 : L("You have %lld reminders left",
                      max(0, DMDesign.freeTimerLimit - self.timers.active.count))
         }
-        menuBar.onRevealWidget = { [weak self] in self?.toggleWidgetVisibility() }
         // 点菜单栏图标 = 等价于点桌面 widget 的「+ / ×」按钮：
         // 没有草稿 → 新建一条并展开输入框；已有草稿 → 取消它（与 widget 的按钮语义一致）。
         menuBar.onCreateReminder = { [weak self] in

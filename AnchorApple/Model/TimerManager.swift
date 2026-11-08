@@ -154,31 +154,6 @@ final class TimerManager: ObservableObject {
         return true
     }
 
-    func togglePause(id: UUID) {
-        guard let index = active.firstIndex(where: { $0.id == id }) else { return }
-        if active[index].state == .running {
-            active[index].pausedRemaining = active[index].remaining(at: Date())
-            active[index].state = .paused
-            NotificationService.shared.cancel(id: id)
-        } else if active[index].state == .paused {
-            active[index].fireDate = Date().addingTimeInterval(active[index].pausedRemaining ?? 0)
-            active[index].pausedRemaining = nil
-            active[index].state = .running
-            NotificationService.shared.schedule(timer: active[index], sound: settings.playNotificationSound)
-        }
-        persist()
-    }
-
-    func complete(id: UUID) {
-        guard let index = active.firstIndex(where: { $0.id == id }) else { return }
-        active[index].state = .completed
-        active[index].completedAt = Date()
-        history.insert(active[index], at: 0)
-        active.remove(at: index)
-        NotificationService.shared.cancel(id: id)
-        persist()
-    }
-
     func delete(id: UUID) {
         active.removeAll { $0.id == id }
         submitted.remove(id)
@@ -203,25 +178,10 @@ final class TimerManager: ObservableObject {
         persist()
     }
 
-    /// 对标 CreateSnoozeTimer
-    func snooze(id: UUID, minutes: Int = 5) {
-        guard let index = active.firstIndex(where: { $0.id == id }) else { return }
-        let title = active[index].title
-        let mode = active[index].mode
-        delete(id: id)
-        _ = create(title: title, duration: TimeInterval(minutes * 60), mode: mode)
-    }
-
     /// 真实交互：点「+」直接创建一个默认 1 分钟定时器（不是弹出创建面板）
     func createDefault() {
         let mode: TimerMode = settings.defaultCreationType == 1 ? .task : .reminder
         _ = create(title: "", duration: 60, mode: mode)
-    }
-
-    func updateTitle(id: UUID, title: String) {
-        guard let index = active.firstIndex(where: { $0.id == id }) else { return }
-        active[index].title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        persist()
     }
 
     /// 拉伸手柄 / 手动输入调整时长（对标 RubberTimerBlock + maxManualMinutes）
@@ -232,11 +192,6 @@ final class TimerManager: ObservableObject {
         active[index].fireDate = Date().addingTimeInterval(active[index].duration)
         NotificationService.shared.cancel(id: id)
         NotificationService.shared.schedule(timer: active[index], sound: settings.playNotificationSound)
-        persist()
-    }
-
-    func clearHistory() {
-        history.removeAll()
         persist()
     }
 

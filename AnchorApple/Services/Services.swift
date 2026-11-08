@@ -224,21 +224,3 @@ enum HapticsService {
         NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
     }
 }
-
-// MARK: - Apple Reminders 同步
-//
-// 对标 DeskMinder 的 CreateAppleReminder / fetchReminders / deleteReminderFromAppleReminders，
-// 但它需要 `com.apple.security.personal-information.calendars` entitlement +
-// NSRemindersUsageDescription，且当前工程开启 App Sandbox。
-// 这里保留完整开关与状态反馈，接入 EventKit 前先显式提示，避免静默失败。
-@MainActor
-final class RemindersSyncService {
-    static let shared = RemindersSyncService()
-    var status: String = "未启用"
-
-    func setEnabled(_ enabled: Bool) {
-        status = enabled
-            ? "需配置 calendars entitlement 后接入 EventKit"
-            : "未启用"
-    }
-}

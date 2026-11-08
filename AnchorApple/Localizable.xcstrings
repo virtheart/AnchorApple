@@ -1299,23 +1299,6 @@
         }
       }
     },
-    "Show Widget" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show Widget"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示小组件"
-          }
-        }
-      }
-    },
     "Size" : {
       "extractionState" : "manual",
       "localizations" : {

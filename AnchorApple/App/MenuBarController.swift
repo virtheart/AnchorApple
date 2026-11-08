@@ -22,8 +22,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     var onQuit: (() -> Void)?
     /// 剩余额度说明文字（不可点的提示项）
     var quotaText: () -> String = { "" }
-    /// 点菜单栏图标时是否要把桌面 widget 显示出来（菜单栏模式下桌面是藏着的）
-    var onRevealWidget: (() -> Void)?
     /// 点菜单栏图标 = 等价于点桌面 widget 的「+」：新建一条提醒并展开输入
     var onCreateReminder: (() -> Void)?
 
@@ -143,7 +141,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         onCreateReminder?()
     }
 
-    @objc private func createReminder() { onCreateReminder?() }
     @objc private func openSettings() { onOpenSettings?() }
     @objc private func openHistory() { onOpenHistory?() }
     @objc private func toggleAlwaysOnDesktop() { onToggleAlwaysOnDesktop?() }

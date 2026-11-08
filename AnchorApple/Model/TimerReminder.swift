@@ -23,15 +23,13 @@ struct TimerReminder: Identifiable, Codable, Equatable {
     var state: TimerState
     var pausedRemaining: TimeInterval?
     var completedAt: Date?
-    var appleReminderID: String?
 
     init(id: UUID = UUID(),
          title: String,
          duration: TimeInterval,
          createdAt: Date = Date(),
          mode: TimerMode = .reminder,
-         state: TimerState = .running,
-         appleReminderID: String? = nil) {
+         state: TimerState = .running) {
         self.id = id
         self.title = title
         self.duration = duration
@@ -39,7 +37,6 @@ struct TimerReminder: Identifiable, Codable, Equatable {
         self.fireDate = createdAt.addingTimeInterval(duration)
         self.mode = mode
         self.state = state
-        self.appleReminderID = appleReminderID
     }
 
     func remaining(at now: Date) -> TimeInterval {

@@ -30,8 +30,6 @@ struct WidgetRootView: View {
     @State private var hoveredRingID: UUID?
     @State private var ringCenters: [UUID: CGFloat] = [:]
 
-    private let expandAnimation = Animation.timingCurve(0.34, 1.62, 0.64, 1, duration: 0.40)
-
     private var e: CGFloat { max(0, expansion) }
     private var rings: [TimerReminder] { timers.rings }
     /// 实时取最新 model（模式切换 / 改时长后图标与数字要跟着变）。
@@ -179,7 +177,7 @@ struct WidgetRootView: View {
                 // 视频实测相对启动：上凸峰值 ~134ms、~330ms 归零，而水平回弹要
                 // ~530ms 才收敛 —— 弧线必须在整体回弹结束前就收完，所以 y 用一条
                 // 「前期猛冲 + 长尾回落」的非对称曲线（见 DMDesign.ringArcAnimation）。
-                withAnimation(expandAnimation) { expansion = 1 }
+                withAnimation(DMDesign.expandAnimation) { expansion = 1 }
                 withAnimation(DMDesign.ringArcAnimation) {
                     arcProgress = 1
                 }

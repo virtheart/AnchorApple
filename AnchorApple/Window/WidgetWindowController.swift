@@ -105,10 +105,6 @@ final class WidgetWindowController {
 
     func show() { panel.orderFrontRegardless() }
 
-    func toggle() {
-        if panel.isVisible { panel.orderOut(nil) } else { show() }
-    }
-
     /// 只让面板成为 key window，保证标题输入框能拿到键盘焦点；不改变 frame
     func focus() {
         panel.makeKey()

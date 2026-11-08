@@ -101,9 +101,6 @@ enum DMDesign {
     /// 272ms 到位、过冲 2px、~500ms 收敛。胶囊收缩比按钮快约 2.7 倍。
     static let closeAnimation = Animation.timingCurve(0.25, 1.15, 0.35, 1, duration: 0.52)
     static let closeTravel: CGFloat = 71
-    /// 编辑态时间块（图标 + N min）与标题区之间的内嵌圆角块
-    static let timeBlockWidth: CGFloat = 84
-    static let timeBlockCornerRadius: CGFloat = 16
     /// 切模式时的光扫（对标 `gradientBorder`）：高光**只在这块内扫**，
     /// 不是整条胶囊。band 相对块宽，0/1 两个进度值分别让光带完全停在块外。
     /// 方向随切换方向：切到 Task 左→右，切回 Reminder 右→左。
@@ -166,7 +163,6 @@ enum DMDesign {
 
     static let settingsSize = CGSize(width: 550, height: 532)
     static let settingsBackground = Color(red: 0.93, green: 0.93, blue: 0.94)
-    static let settingsSelection = Color.accentColor.opacity(0.14)
 
     // MARK: 全屏提醒（对标 MaskedVisualEffectBlur + maskImageName）
 
@@ -213,7 +209,4 @@ enum DMDesign {
 enum DMGlass {
     static let baseGlassTintAlpha: CGFloat = DMDesign.glassTintAlpha
     static let baseGlassOverlayAlpha: CGFloat = 0.06
-    static let activeWindowCompensationAlpha: CGFloat = 0.04
-    static let buttonCornerRadius: CGFloat = DMDesign.widgetCornerRadius
-    static let dynamicRadius: CGFloat = DMDesign.pillHeight / 2
 }
