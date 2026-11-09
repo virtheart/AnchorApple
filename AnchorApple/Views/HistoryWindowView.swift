@@ -147,7 +147,7 @@ struct HistoryWindowView: View {
                             .frame(width: 18)
                         VStack(alignment: .leading, spacing: 2) {
                             // 标题是用户数据；空标题才回退到本地化占位文案
-                            Text(item.title.isEmpty ? L("Untitled") : item.title)
+                            Text(item.displayTitle)
                                 .font(.system(size: 13))
                                 .lineLimit(1)
                             Text(item.completedAt ?? item.createdAt, style: .date)

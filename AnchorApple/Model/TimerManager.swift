@@ -59,6 +59,12 @@ final class TimerManager: ObservableObject {
         active.filter { $0.state != .completed }.min { $0.fireDate < $1.fireDate }
     }
 
+    /// 给「与 Apple 提醒事项同步」用的只读快照。同步服务不直接读这里的
+    /// @Published 属性，避免订阅回调落在 willSet 阶段拿到旧值。
+    func snapshot() -> ReminderSnapshot {
+        ReminderSnapshot(active: active, history: history, submitted: submitted)
+    }
+
     func start() {
         ticker?.invalidate()
         ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -121,7 +127,7 @@ final class TimerManager: ObservableObject {
             if settings.playNotificationSound { SoundManager.shared.play(.notification) }
             if settings.hapticFeedback { HapticsService.impact() }
             changed = true
-            lastMessage = L("%@ completed", finished.title)
+            lastMessage = L("%@ completed", finished.displayTitle)
         }
         if changed {
             active.removeAll { $0.state == .completed }
@@ -138,7 +144,9 @@ final class TimerManager: ObservableObject {
         }
         guard duration > 0 else { return false }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let timer = TimerReminder(title: trimmed.isEmpty ? L(mode == .task ? "New Task" : "New Reminder") : trimmed,
+        // 空标题就保持空：展示层用 timer.displayTitle 回退到模式名，
+        // 不把「新建提醒」这类预设文案固化进持久化数据与系统提醒事项。
+        let timer = TimerReminder(title: trimmed,
                                   duration: duration,
                                   mode: mode)
         active.append(timer)
@@ -172,7 +180,8 @@ final class TimerManager: ObservableObject {
     func submit(id: UUID, title: String, mode: TimerMode) {
         guard let index = active.firstIndex(where: { $0.id == id }) else { return }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        active[index].title = trimmed.isEmpty ? (mode == .task ? "New Task" : "New Reminder") : trimmed
+        // 与 create() 保持一致：空标题保持空，展示层回退到模式名
+        active[index].title = trimmed
         active[index].mode = mode
         submitted.insert(id)
         persist()
@@ -216,6 +225,9 @@ final class TimerManager: ObservableObject {
         let store = Store(active: active, history: history, submitted: Array(submitted))
         guard let data = try? JSONEncoder().encode(store) else { return }
         try? data.write(to: storeURL, options: .atomic)
+        // 所有变更路径都走 persist()，在这里兜底一次同步最省心；
+        // 服务内部有去抖 + 开关判断，关闭时是零成本的早退。
+        RemindersSyncService.shared.schedule(snapshot())
     }
 
     private func load() {

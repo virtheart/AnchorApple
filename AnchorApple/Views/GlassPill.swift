@@ -56,7 +56,9 @@ struct GlassPill: View {
             ? Date().addingTimeInterval(Double(displayMinutes) * 60)
             : timer.fireDate
     }
-    private var placeholder: String { timer.mode == .task ? "Task..." : "Reminder..." }
+    /// 输入框占位文案也要国际化：用 L() 取成品字符串（这里填的是 String，
+    /// 走 SwiftUI 的 StringProtocol 构造器，不会自动查 LocalizedStringKey）。
+    private var placeholder: String { L(timer.mode == .task ? "Task..." : "Reminder...") }
 
     /// 对标视频 f26 是空的深色玻璃条、f28 才看清「1 min / |||」：
     /// 内容比玻璃晚一拍出现，并跟着整体缩放一起长到原尺寸。
@@ -116,7 +118,8 @@ struct GlassPill: View {
                 y: DMDesign.glassShadowY)
         .onChange(of: bridge.isEditing) { _, editing in
             if editing {
-                title = (timer.title == "New Reminder" || timer.title == "New Task") ? "" : timer.title
+                // 旧版本写进数据里的中英预设标题，进编辑态时清掉
+                title = timer.hasLegacyPlaceholderTitle ? "" : timer.title
                 focused = true
             } else {
                 isEditingTime = false
@@ -144,10 +147,11 @@ struct GlassPill: View {
                 Spacer(minLength: 0)
                 submitButton
             } else {
-                if settings.displayFullText, !timer.title.isEmpty {
+                if settings.displayFullText {
                     // 「在小组件中显示完整文本」：标题放进胶囊内部，
                     // 取代原来的「· HH:MM」到期时刻，不再挂到胶囊下方。
-                    Text(timer.title)
+                    // 空标题时 displayTitle 回退到模式名，不再出现「新建提醒」。
+                    Text(timer.displayTitle)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
@@ -469,7 +473,7 @@ struct FullTextPillContent: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(timer.title.isEmpty ? L("New Reminder") : timer.title)
+            Text(timer.displayTitle)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)

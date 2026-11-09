@@ -10,6 +10,10 @@ struct VisualEffectBlur: NSViewRepresentable {
     var tintAlpha: CGFloat = DMGlass.baseGlassTintAlpha
     var overlayAlpha: CGFloat = DMGlass.baseGlassOverlayAlpha
     var cornerRadius: CGFloat = 0
+    /// Frozen Blur：把 NSVisualEffectView 置为 .inactive，材质停止跟随背景实时更新。
+    /// 默认 false，只有 widgetGlass 会按「小组件效果」设置打开它；
+    /// 全屏提醒的 .underWindowBackground + 纵向蒙版刻意不受这个开关影响。
+    var frozen: Bool = false
     /// 纵向 alpha 蒙版：[(alpha, location)]，location 0 = 底部、1 = 顶部。
     /// 对标全屏提醒的 `MaskedVisualEffectBlur` + `maskImageName` —— 模糊不是整屏均匀，
     /// 而是底部实、往上渐隐到透明。传 nil 就是均匀材质。
@@ -22,7 +26,8 @@ struct VisualEffectBlur: NSViewRepresentable {
                    tintAlpha: tintAlpha,
                    overlayAlpha: overlayAlpha,
                    cornerRadius: cornerRadius,
-                   verticalFade: verticalFade)
+                   verticalFade: verticalFade,
+                   frozen: frozen)
         return view
     }
 
@@ -32,7 +37,8 @@ struct VisualEffectBlur: NSViewRepresentable {
                    tintAlpha: tintAlpha,
                    overlayAlpha: overlayAlpha,
                    cornerRadius: cornerRadius,
-                   verticalFade: verticalFade)
+                   verticalFade: verticalFade,
+                   frozen: frozen)
     }
 }
 
@@ -65,9 +71,11 @@ final class GlassContainerView: NSView {
                tintAlpha: CGFloat,
                overlayAlpha: CGFloat,
                cornerRadius: CGFloat,
-               verticalFade: [(CGFloat, CGFloat)]? = nil) {
+               verticalFade: [(CGFloat, CGFloat)]? = nil,
+               frozen: Bool = false) {
         effectView.material = material
         effectView.blendingMode = blendingMode
+        effectView.state = frozen ? .inactive : .active
         currentTint = tintAlpha
         currentOverlay = overlayAlpha
         currentRadius = cornerRadius
@@ -146,12 +154,19 @@ extension VisualEffectBlur {
     /// 逐点像素标定出来的（见 DESIGN_SPEC §6），原先在 4 个 SwiftUI 视图里各写一遍，
     /// 改一处漏一处就会颜色漂移，故收归到这里。
     /// 注意：全屏提醒用 `.underWindowBackground` + 纵向蒙版，刻意不走这里。
+    /// `WidgetEffect` 的真实接线点：Liquid Glass 用标定的动态 .hudWindow；
+    /// Frozen Blur 把材质定格（.inactive）并稍微压暗 tint。
+    /// WidgetScaleRoot 已 @ObservedObject 订阅 AppSettings，所以设置一改，
+    /// 整棵 widget 视图树重算，这里会带着新的 frozen 值重新构造。
     static func widgetGlass(cornerRadius: CGFloat) -> VisualEffectBlur {
-        VisualEffectBlur(material: .hudWindow,
-                         blendingMode: .behindWindow,
-                         tintAlpha: DMDesign.glassTintAlpha,
-                         overlayAlpha: DMDesign.glassOverlayAlpha,
-                         cornerRadius: cornerRadius)
+        let frozen = AppSettings.shared.widgetEffect == .frozenBlur
+        return VisualEffectBlur(material: .hudWindow,
+                                blendingMode: .behindWindow,
+                                tintAlpha: DMDesign.glassTintAlpha
+                                    + (frozen ? DMDesign.frozenGlassTintBoost : 0),
+                                overlayAlpha: DMDesign.glassOverlayAlpha,
+                                cornerRadius: cornerRadius,
+                                frozen: frozen)
     }
 }
 

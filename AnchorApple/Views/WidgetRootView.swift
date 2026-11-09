@@ -217,7 +217,7 @@ struct WidgetRootView: View {
            let centerX = ringCenters[id],
            let timer = rings.first(where: { $0.id == id }) {
             let below = bridge.isWindowInUpperHalf
-            let tip = RingTooltip(title: timer.title,
+            let tip = RingTooltip(title: timer.displayTitle,
                                   time: TimerReminder.mmss(timer.remaining(at: timers.now)),
                                   arrow: below ? .up : .down)
             let width = tip.width

@@ -16,12 +16,18 @@ import AppKit
 /// - 设置页文案 `Blur screen notification` / `Showing test blur screen notification`
 struct ScreenNotificationView: View {
     let timer: TimerReminder
+    /// 当前生效的外观，由 presenter 按「全屏外观」设置 + 系统外观解析后传入
+    let isDark: Bool
     var onClose: () -> Void
     var onSnooze: (Int) -> Void
 
     @State private var contentIn = false
 
     private var isTask: Bool { timer.mode == .task }
+    /// 浅色外观下虚化材质是灰白的，白字会糊在背景里 —— 深色白字 / 浅色黑字。
+    private var foreground: Color { isDark ? .white : .black }
+    /// 深色在底部压暗、浅色在底部提亮，两者都保证文字与背景有对比。
+    private var dim: Color { isDark ? .black : .white }
     /// 显式标类型，避免三元表达式被推断成 String 而绕过本地化
     private var badge: LocalizedStringKey {
         isTask ? "TASK COMPLETED" : "REMINDER"
@@ -46,23 +52,29 @@ struct ScreenNotificationView: View {
             LinearGradient(stops: [
                 .init(color: .clear, location: 0.00),
                 .init(color: .clear, location: 0.35),
-                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.18), location: 0.40),
-                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.44), location: 0.50),
-                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.70), location: 0.60),
-                .init(color: .black.opacity(DMDesign.reminderDimBottom * 0.92), location: 0.72),
-                .init(color: .black.opacity(DMDesign.reminderDimBottom), location: 1.0),
+                .init(color: dim.opacity(DMDesign.reminderDimBottom * 0.18), location: 0.40),
+                .init(color: dim.opacity(DMDesign.reminderDimBottom * 0.44), location: 0.50),
+                .init(color: dim.opacity(DMDesign.reminderDimBottom * 0.70), location: 0.60),
+                .init(color: dim.opacity(DMDesign.reminderDimBottom * 0.92), location: 0.72),
+                .init(color: dim.opacity(DMDesign.reminderDimBottom), location: 1.0),
             ], startPoint: .top, endPoint: .bottom)
+                // 负 padding 先把图层外扩，高斯模糊后屏幕边缘才不会淡成透明。
+                // 这层只负责文字对比度；桌面虚化仍由上面的 NSVisualEffectView 负责
+                // （不能给 behindWindow 材质加 SwiftUI blur，会退化成死灰）。
+                .padding(-DMDesign.reminderDimBlur * 2)
+                .blur(radius: DMDesign.reminderDimBlur)
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 Text(badge)
                     .font(.system(size: 12.5, weight: .semibold))
                     .tracking(2.6)
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(foreground.opacity(0.55))
 
-                Text(timer.title)
+                // 空标题回退到模式名（任务 / 提醒），不再出现「新建提醒」
+                Text(timer.displayTitle)
                     .font(.system(size: 46, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(foreground)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
@@ -73,10 +85,12 @@ struct ScreenNotificationView: View {
                     NotificationButton(title: "Close",
                                        symbol: "arrow.counterclockwise",
                                        style: .filled,
+                                       isDark: isDark,
                                        action: onClose)
                     NotificationButton(title: "Snooze for 5 minutes",
                                        symbol: "clock",
-                                       style: .outlined) {
+                                       style: .outlined,
+                                       isDark: isDark) {
                         onSnooze(5)
                     }
                 }
@@ -100,9 +114,13 @@ struct NotificationButton: View {
     let title: LocalizedStringKey
     let symbol: String
     var style: Style = .outlined
+    /// 深色 = 白字白描边，浅色 = 黑字黑描边
+    var isDark: Bool = true
     var action: () -> Void
 
     @State private var hovering = false
+
+    private var ink: Color { isDark ? .white : .black }
 
     var body: some View {
         Button(action: action) {
@@ -112,16 +130,16 @@ struct NotificationButton: View {
                 Text(title)
                     .font(.system(size: 14, weight: .semibold))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(ink)
             .padding(.horizontal, 18)
             .frame(height: 38)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.white.opacity(style == .filled ? (hovering ? 0.24 : 0.17) : (hovering ? 0.10 : 0.0)))
+                    .fill(ink.opacity(style == .filled ? (hovering ? 0.24 : 0.17) : (hovering ? 0.10 : 0.0)))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.white.opacity(style == .outlined ? 0.38 : 0.0), lineWidth: 1)
+                    .stroke(ink.opacity(style == .outlined ? 0.38 : 0.0), lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -167,11 +185,25 @@ final class ScreenNotificationWindow: NSPanel {
     }
 }
 
-/// 负责把提醒铺到屏幕上并回收
+/// 负责把提醒铺到屏幕上并回收。
+///
+/// 多个计时同时到点时**排队**展示，而不是互相顶掉：以前 `present()` 一进来就
+/// `dismiss()`，后一条会直接替换前一条，用户关掉最后一条时前面那些就彻底忘了。
+/// 现在当前这条被关掉（Close / Esc / 自动关闭）后，队列里的下一条自动接上。
 @MainActor
 final class ScreenNotificationPresenter {
     static let shared = ScreenNotificationPresenter()
+
+    /// 一条待展示的提醒。`onSnooze` 必须跟条目一起排队 ——
+    /// 否则从队列里取出下一条时会用错 snooze 回调，把 A 延后成 B。
+    private struct Entry {
+        let timer: TimerReminder
+        let onSnooze: (Int) -> Void
+    }
+
     private var windows: [ScreenNotificationWindow] = []
+    /// 同时到点但还没轮到的提醒，按到达顺序排队
+    private var queue: [Entry] = []
     /// 对标 "Auto-close after 10 sec"：到点自动收掉，手动 Close / Esc 会取消
     private var autoCloseTask: Task<Void, Never>?
     private let autoCloseDelay: Duration = .seconds(10)
@@ -180,21 +212,43 @@ final class ScreenNotificationPresenter {
 
     func present(timer: TimerReminder,
                  onSnooze: @escaping (Int) -> Void) {
-        dismiss()
+        let entry = Entry(timer: timer, onSnooze: onSnooze)
+
+        // 已经有一条在展示：入队，等它被关掉再显示，绝不顶掉前面的提醒
+        guard windows.isEmpty else {
+            // 同一个计时重复入队（重复 tick / snooze 后再次到点）只留一条
+            if !queue.contains(where: { $0.timer.id == timer.id }) {
+                queue.append(entry)
+            }
+            return
+        }
+        show(entry)
+    }
+
+    private func show(_ entry: Entry) {
+        let appearance = AppSettings.shared.fullScreenAppearance
+        let isDark = Self.resolvedIsDark(for: appearance)
+        let windowAppearance = appearance.windowAppearance
 
         let screens = NSScreen.screens
         let primary = NSScreen.main ?? screens.first
 
         for screen in screens {
             let window = ScreenNotificationWindow(screen: screen)
+            // 材质按 window 的 effectiveAppearance 渲染：固定深色 / 浅色必须落在窗口上，
+            // 只改 SwiftUI 的文字颜色不会影响 NSVisualEffectView 的明暗。
+            window.appearance = windowAppearance
             window.onEscape = { [weak self] in self?.dismiss() }
             let showsContent = (screen === primary)
+            let timer = entry.timer
+            let onSnooze = entry.onSnooze
             let root = Group {
                 if showsContent {
                     ScreenNotificationView(timer: timer,
+                                           isDark: isDark,
                                            onClose: { [weak self] in self?.dismiss() },
-                                           onSnooze: { minutes in
-                                               self.dismiss()
+                                           onSnooze: { [weak self] minutes in
+                                               self?.dismiss()
                                                onSnooze(minutes)
                                            })
                 } else {
@@ -234,10 +288,14 @@ final class ScreenNotificationPresenter {
         }
     }
 
+    /// 关闭当前这条；队列里还有就接着显示下一条。
     func dismiss() {
         autoCloseTask?.cancel()
         autoCloseTask = nil
-        guard !windows.isEmpty else { return }
+        guard !windows.isEmpty else {
+            showNextIfNeeded()
+            return
+        }
         let closing = windows
         windows.removeAll()
         NSAnimationContext.runAnimationGroup({ ctx in
@@ -246,7 +304,26 @@ final class ScreenNotificationPresenter {
         }, completionHandler: {
             Task { @MainActor in
                 for w in closing { w.orderOut(nil) }
+                // 用单例访问而不是捕获 self：completionHandler 是逃逸闭包，
+                // 在 Swift 6 严格并发下捕获 @MainActor 的 self 会多出警告。
+                ScreenNotificationPresenter.shared.showNextIfNeeded()
             }
         })
+    }
+
+    private func showNextIfNeeded() {
+        guard windows.isEmpty, !queue.isEmpty else { return }
+        show(queue.removeFirst())
+    }
+
+    /// Auto 才跟随系统；固定值直接返回。用 `NSApp.effectiveAppearance` 判断，
+    /// 而不是 SwiftUI 的 `colorScheme` —— 窗口 appearance 可能是我们手动指定的。
+    private static func resolvedIsDark(for mode: FullScreenAppearance) -> Bool {
+        switch mode {
+        case .dark: return true
+        case .light: return false
+        case .auto:
+            return NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        }
     }
 }

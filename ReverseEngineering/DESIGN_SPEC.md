@@ -729,7 +729,7 @@ Shortcuts / About）此前是我们自拟的旧布局，全部按截图重写。
 
 ## 7. 尚未 1:1 的部分（诚实边界）
 
-- StoreKit 真实商品、`DeskMinderSetappManager` 授权、EventKit / Apple Reminders 同步：需开发者账号与 entitlement，当前为开关/占位。
+- StoreKit 真实商品、`DeskMinderSetappManager` 授权、`syncWithReminders`（EventKit / Apple Reminders 同步）：需开发者账号、entitlement 与 TCC 授权弹窗，且会在用户真实提醒事项里建条目，目前是唯一未接线的开关/占位；其余三个「摆设开关」已在第九轮补实现（见 §9）。
 - 全局快捷键录制、多屏 `WidgetScreenChanged`、auto-hide、Onboarding 视频页：缺逐帧参数或权限。
 - 设置页除 Shortcuts 外 5 个 Tab：按功能名重建，**无真实截图证据**。
 - 光标形状未能从对标直接抓到（非激活 layer-8 窗口不更新自定义光标），
@@ -781,3 +781,207 @@ Shortcuts / About）此前是我们自拟的旧布局，全部按截图重写。
 | `21_mode_switch_icon_sweep.png` | 模式切换的图标旋转缩放 + 胶囊光扫（慢放录制逐帧） |
 | `22_sweep_scope_timeblock.png` | 光扫修正：只在「图标 + N min」块内扫，方向随切换方向（左→右 / 右→左），块外 0 提升 |
 | `vdense/`（临时） | 27s 引导视频 60 帧密集抽帧 |
+
+---
+
+## 9. 四个摆设开关补实现（第九轮）
+
+冗余检查里「只有 UI binding、无逻辑读取」的四个设置项，本轮补上三个并修一处绑定错位。
+
+- **UI 绑定错位（原报告未列）**：`SettingsRootView` 的 "Always on Desktop" 行原本把
+  switch 绑到 `animateTray`，而 `alwaysOnDesktop` 在设置页没有开关、只能在 widget
+  右键菜单 / 菜单栏菜单里切。已拆成两行，各自绑定正确字段。
+- **显隐统一入口**：`onMenuBarModeChange` 泛化为 `onVisibilityChange`，
+  `alwaysOnDesktop` / `hideInFullscreen` / `menuBarMode` 任一 didSet 都触发一次
+  `syncWidgetVisibility()`；判断集中在 `shouldHideWidget`，避免设置页、右键菜单、
+  全屏监听各自 show/hide 互相覆盖。`revealWidget()` 必须先改 `alwaysOnDesktop`
+  再 `show()`：didSet 会同步重算显隐，若放在 show() 之后会把用户主动唤出的面板藏回去。
+- **全屏时隐藏**：监听 `NSWorkspace.activeSpaceDidChangeNotification`，用 selector
+  形式注册以避免 Swift 6 下把 self 捕获进 @Sendable 闭包。判据是主屏
+  `visibleFrame.maxY ≈ frame.maxY` **且** `visibleFrame.height ≈ frame.height`
+  （全屏空间里菜单栏与 Dock 同时消失），不依赖屏幕录制权限。
+  **默认从 true 改为 false（opt-in）**：系统若同时开了「自动隐藏菜单栏 + 自动隐藏 Dock」
+  会被误判，默认开启会让升级用户看不到 widget，与 autoClose 的 opt-in 原则一致。
+- **托盘动画**：`NSStatusBarButton.layer` 挂 `CABasicAnimation`（opacity 1 → 0.45，
+  0.9s，autoreverses，repeat ∞），条件是 `animateTray && rings 中存在 .running`。
+  条件消失 / 撤掉状态项时移除动画并把 opacity 复位为 1；顺带修掉
+  `rightClickMonitor` 在 `applyEnabled(false)` 里没移除导致的累积。
+  `$animateTray` 的 sink 直接使用订阅收到的新值，不回读属性 —— 否则会重演第七轮
+  Focus Sounds「滞后一拍」的 `@Published` willSet 时序问题。
+- **小组件效果**：`widgetGlass` 是唯一接线点。Liquid Glass = `.hudWindow` + `.active`
+  + 标定 tint 0.39；Frozen Blur = 同材质 + `.inactive`（材质定格）+ tint 0.46
+  （`frozenGlassTintBoost = 0.07`）。`VisualEffectBlur.frozen` 默认 false，全屏提醒的
+  `.underWindowBackground` + 纵向蒙版不受影响。响应式靠 `WidgetScaleRoot` 已有的
+  `@ObservedObject AppSettings`：设置一改整棵 widget 视图树重算，`widgetGlass`
+  带着新 frozen 值重建，`updateNSView` 随即改材质状态。
+
+**本轮边界**：`syncWithReminders` 当时刻意未接 —— EventKit 需要 Info.plist
+usage description 与 TCC 授权弹窗，且会写入用户真实提醒事项。已在第十轮补齐，
+见 §10。另外三个开关的运行时手感（全屏判定 / 托盘呼吸 / Frozen Blur 材质差异）
+只做了编译与静态核对，未在本机切换全屏 / 逐帧实测。
+
+验证：`xcodebuild ... build` → **BUILD SUCCEEDED**，无新增 warning/error（仅既有的
+两处 Swift 6 `#SendableClosureCaptures` 与 AppIntents metadata 警告）。
+
+---
+
+## 10. EventKit / Apple 提醒事项同步（第十轮）
+
+设置页 "Sync with Apple Reminders" 由摆设开关变成真实功能：把 Anchor 里**已提交**的
+计时镜像成 `EKReminder`，借 iCloud 出现在 Apple Watch / iPhone / iPad。
+
+**工程配置**：`GENERATE_INFOPLIST_FILE = YES` 的 Xcode 27 工程不需要手写
+Info.plist / entitlements 文件，改 build settings 即可：
+
+| 键 | 值 | 作用 |
+|---|---|---|
+| `ENABLE_RESOURCE_ACCESS_CALENDARS` | `YES` | 沙盒下注入 `com.apple.security.personal-information.calendars` |
+| `INFOPLIST_KEY_NSRemindersFullAccessUsageDescription` | 用途说明 | TCC 弹窗文案 |
+| `INFOPLIST_KEY_NSRemindersUsageDescription` | 用途说明 | 兼容旧版 / 部分系统路径 |
+
+部署目标 macOS 27.2，直接用 `requestFullAccessToReminders()`，不做旧
+`requestAccess(to: .reminder)` 回退。`.writeOnly` 授权读不到已有条目、无法去重，
+明确拒绝同步并提示需要「完全访问」，而不是硬写产生重复项。
+
+**授权时机**：TCC 弹窗只在用户**主动把开关从关拨到开**时出现。`start()` 里用
+`didReceiveInitialValue` 区分订阅的初始值和后续变更：开机时开关已开只做静默对账，
+计时变更也永远静默，避免刚启动就跳系统权限框。`notDetermined` 且不允许弹窗时
+只显示「再拨一次开关以授权」的状态文案。快速「开→关」会取消 debounce、清空
+`pending` 与 `pendingAllowsPrompt`，不留残留请求。
+
+**对账语义**（`RemindersSyncService.perform`）：
+
+- **单向镜像**：只写系统，系统端手动改动不回写 Anchor，避免双向冲突。
+- **草稿不同步**：desired 只取 `submitted.contains(id)` 的 active 项；点「+」
+  拉出来的胶囊还在编辑，不该在系统提醒事项里留垃圾。
+- **去重真相源是 `EKReminder.notes` 里的 `anchor://timer/<uuid>`**；
+  `UserDefaults` 的 `[uuid: calendarItemIdentifier]` 只是快速路径。只在有
+  「新建」或「待清理」时全量反查 notes 兜底，清缓存 / 重装也不会重复创建；
+  只改标题 / 时长走 identifier 快速路径，不扫全库。
+- **到期完成**标记 `isCompleted = true`（手表上显示已完成而非凭空消失）；
+  **用户主动删除**的计时从系统移除；**关闭开关不删除**已创建条目，不破坏
+  用户可能编辑过的数据，重新打开靠 notes 反查自动接上。
+- `dueDateComponents` 用公历 `[年月日时分秒]` 并显式写 `calendar` / `timeZone`，
+  同时挂一条 `EKAlarm(absoluteDate: fireDate)`；`apply` 前清掉旧 alarm，
+  避免拉伸改时长后残留多条到点提醒。
+
+**写放大控制**：`TimerManager.persist()` 是所有变更的必经路径，拉伸手柄每跨
+1 分钟都会 persist，所以服务内部做 600ms debounce；`needsUpdate` 只有在标题、
+完成态、`dueDateComponents` 丢失、或单个 alarm 的 `absoluteDate` 与 `fireDate`
+相差超过 1s 时才写回，避免全量重写 alarm 触发多余 iCloud 同步。所有 save/remove
+都 `commit: false`，最后 `commit()` 一次。
+
+**数据传递**：`TimerManager.snapshot()` 返回 `ReminderSnapshot` 值类型快照，
+服务不回读 `@Published` 属性 —— 第七轮修 Focus Sounds 时实测过，订阅回调落在
+`willSet` 阶段回读会拿到旧数组。设置页用 `@ObservedObject` 订阅
+`statusMessage` 展示授权 / 同步结果（5 条新本地化文案，xcstrings 105 → 110 条）。
+
+**可验证 / 不可验证**：`xcodebuild` 编译、`plutil -p` 生成的 Info.plist、
+ad-hoc 签名产物里的 entitlement 都可静态 / 构建验证；运行时 TCC 弹窗、
+真实 `EKEventStore` 写入与 iCloud 端同步必须在本机打开设置页拨动开关实测，
+本轮未做。`fetchReminders(matching:predicate:completion:)` 是 ObjC callback API
+（返回值是 `id`，不是 async 桥接），用 `withCheckedContinuation` 包装。
+
+---
+
+## 11. 发布身份配置（第十轮附带）
+
+Xcode 模板留下的占位身份已按正式发布信息填好（截图里 App Category = None、
+Display Name 为空、Bundle Identifier = `devplaceholder.DRXEIZRV.AnchorApple`）：
+
+| 项 | 原值 | 现值 |
+|---|---|---|
+| Bundle Identifier | `devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).$(PRODUCT_NAME:rfc1034identifier)` | `com.virtheart.anchor` |
+| Display Name | 空 | `Anchor` |
+| App Category | `None` | `public.app-category.productivity`（效率） |
+| Version / Build | `1.0` / `1` | 保持不变 |
+
+- 分类选 **Productivity**：Anchor 是桌面计时 / 提醒 / 专注工具，比 Utilities
+  更贴近对标 Deskminder 的定位；若要改只需替换
+  `INFOPLIST_KEY_LSApplicationCategoryType` 一个值。
+- 保持 `PRODUCT_NAME = $(TARGET_NAME)` 不变，因此 `.app` 文件名、可执行名、
+  `CFBundleName` 和进程名仍是 `AnchorApple`；用户在 Finder / Dock / 菜单栏
+  看到的是 `CFBundleDisplayName = Anchor`。若要把内部名也统一成 Anchor，
+  需同时改 target 的 `product` 路径与产物引用，本轮未动。
+- `Logger(subsystem:)` 两处硬编码的旧占位 bundle id 一并改为
+  `com.virtheart.anchor`，让统一日志子系统与正式 bundle id 对齐；
+  两条 `NSReminders...UsageDescription` 文案里的 "AnchorApple" 改为 "Anchor"。
+- `AnchorApple.remindersSync.mapping` 这个 UserDefaults **键名**保留不动，
+  不改数据键，避免无关迁移。
+
+**改 Bundle ID 的必然后果**（需用户知悉，未做自动迁移）：macOS 按 bundle id
+隔离 `UserDefaults` 域和沙盒容器，换 id 会被系统视为另一个 App —— 原有设置
+（含 `syncWithReminders`）、快捷键绑定、`Application Support/AnchorApple` 里的
+计时数据，以及已授予的「提醒事项」TCC 授权都不会自动带过来，首次运行需重新
+授权。EventKit 侧靠 `notes` 反查可以自动接上系统里已存在的提醒条目，
+但 Anchor 本地计时数据若要保留，需要单独做一次旧容器 → 新容器的迁移。
+
+验证：`xcodebuild ... build` → **BUILD SUCCEEDED**；生成 Info.plist 实测
+`CFBundleIdentifier = com.virtheart.anchor`、`CFBundleDisplayName = Anchor`、
+`LSApplicationCategoryType = public.app-category.productivity`；ad-hoc 签名产物
+仍带 `com.apple.security.app-sandbox` 与
+`com.apple.security.personal-information.calendars`。
+
+---
+
+## 12. 默认标题、全屏外观与提醒排队（第十二轮）
+
+### 12.1 去掉写进数据的预设标题
+
+点「+」创建草稿、回车提交时，空标题以前会被写成 `L("New Reminder")` /
+`L("New Task")`。问题有三层：中文界面里固化成「新建提醒」；切换语言后这个字符串
+不会跟着变；它还会顺着通知正文、系统「提醒事项」标题、全屏提醒一路带出去。
+
+现在 `TimerManager.create()` / `submit()` 保持 `title` 为空，只在展示层用
+`TimerReminder.displayTitle` 回退到本地化的模式名（`Task` / `Reminder`）：
+widget 胶囊、只读完整文本、圆环 tooltip、菜单栏 tooltip、历史列表、系统通知正文、
+全屏提醒、EventKit 的 `EKReminder.title` 全部走这一个入口。
+`hasLegacyPlaceholderTitle` 负责把旧数据里写死的中英预设标题在进编辑态时清掉。
+
+顺带补了两条缺失的本地化：`Task...` / `Reminder...` 输入框占位文案。
+它们以前是硬编码 `String`，走 SwiftUI 的 `StringProtocol` 构造器，**不会**查
+`LocalizedStringKey`，所以中文界面里一直显示英文。
+
+### 12.2 全屏提醒外观
+
+`AppSettings.fullScreenAppearance: FullScreenAppearance`（auto / dark / light），
+默认 **dark**。设置页 Notifications 页底部新增「Full Screen Appearance」三段选择器。
+
+- 固定外观必须落在 `NSWindow.appearance` 上：`NSVisualEffectView` 的材质按
+  `effectiveAppearance` 渲染，只改 SwiftUI 文字颜色不会让虚化层变深或变浅。
+- `auto` 传 `nil` 让窗口继承系统外观，并用 `NSApp.effectiveAppearance` 解析
+  `isDark`；固定值直接返回。
+- 浅色下前景色改成黑色（`foreground = .black`），底部压暗层换成**白色提亮**，
+  badge / 标题 / 两个按钮的填充与描边统一用 `ink` 计算，避免灰白渐变上白字发糊。
+- 深色仍是白字 + 黑色压暗，行为不变。
+
+### 12.3 渐变色高斯模糊 + 加深
+
+`reminderDimBottom` 0.16 → 0.22（模糊会把浓度摊薄，略加深一档补偿）；
+新增 `reminderDimBlur = 60`，渐变压暗层 `.padding(-radius * 2)` 外扩后
+`.blur(radius:)`。负 padding 是为了让屏幕边缘不出现「模糊到透明」的缺口。
+
+刻意**没有**给 `VisualEffectBlur` 加 SwiftUI `.blur`：`behindWindow` 材质一旦被
+丢进离屏合成就取不到后方内容，会退化成死灰（第一版玻璃偏白的同一个坑）。
+高斯模糊只作用于「负责对比度的那层渐变」，桌面虚化仍由 `NSVisualEffectView` 负责。
+
+### 12.4 多个提醒排队，不互相顶掉
+
+以前 `ScreenNotificationPresenter.present()` 第一行就是 `dismiss()`：多个计时同时
+到点时，后一条直接把前一条替换掉，用户关掉最后一条，前面的提醒就彻底忘了。
+
+现在 presenter 维护 `queue: [Entry]`：
+
+- 已有窗口在展示 → 新提醒入队（同一 `timer.id` 去重），不动当前内容；
+- Close / Esc / Snooze / 自动关闭 → 0.22s 淡出后 `showNextIfNeeded()` 展示下一条；
+- `Entry` 把 `timer` 和它自己的 `onSnooze` 一起排队，避免取出下一条时用错回调
+  （把 A 的 snooze 延后成 B）；
+- completionHandler 里用 `ScreenNotificationPresenter.shared` 而不是捕获 `self`，
+  避开 Swift 6 逃逸闭包捕获 `@MainActor` self 的警告。
+
+**边界**：队列目前没有 UI 提示「还有 N 条待处理」，也不支持一次全部关闭；
+一直不关当前这条，后面的会一直等着（这是「不丢」的代价）。
+
+验证：`xcodebuild ... build` → **BUILD SUCCEEDED**，无新增 warning（仅既有两条
+`#SendableClosureCaptures` 与 AppIntents metadata）。xcstrings 110 → 117 条，
+JSON 合法。排队与浅色前景只做了编译与静态核对，未在本机造多条同时到点实测。

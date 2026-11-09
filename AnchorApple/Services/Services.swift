@@ -30,7 +30,7 @@ final class NotificationService {
             guard self.authorized else { return }
             let content = UNMutableNotificationContent()
             content.title = L("DeskMinder Timer")
-            content.body = timer.title
+            content.body = timer.displayTitle
             content.categoryIdentifier = "DESKMINDER_REMINDER"
             if sound { content.sound = .default }
             let interval = max(1, timer.fireDate.timeIntervalSinceNow)
@@ -44,7 +44,7 @@ final class NotificationService {
         guard authorized else { return }
         let content = UNMutableNotificationContent()
         content.title = L("Timer finished")
-        content.body = timer.title
+        content.body = timer.displayTitle
         if sound { content.sound = .default }
         let request = UNNotificationRequest(identifier: "\(timer.id.uuidString)-fired",
                                              content: content,
@@ -62,7 +62,7 @@ final class NotificationService {
 @MainActor
 final class SoundManager {
     static let shared = SoundManager()
-    private static let log = Logger(subsystem: "devplaceholder.DRXEIZRV.AnchorApple", category: "sound")
+    private static let log = Logger(subsystem: "com.virtheart.anchor", category: "sound")
 
     enum Sound: String {
         case drag

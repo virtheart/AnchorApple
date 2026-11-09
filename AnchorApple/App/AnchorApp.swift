@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var widget: WidgetWindowController?
     private var settingsWindow: NSWindow?
     private var historyWindow: NSWindow?
+    /// 当前是否处于全屏空间（`hideInFullscreen` 的判据）
+    private var isFullscreenSpace = false
     /// widget 窗口的右键菜单；菜单栏常驻状态项由 `menuBar` 单独管理，两个入口互不影响
     private var widgetMenu: NSMenu?
     /// 菜单栏模式的状态项（对标宣传页 "Menu bar Mode"）
@@ -45,9 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menuBar.onOpenSettings = { [weak self] in self?.openSettings() }
         menuBar.onOpenHistory = { [weak self] in self?.openHistory() }
         menuBar.onToggleAlwaysOnDesktop = { [weak self] in
-            guard let self else { return }
-            self.settings.alwaysOnDesktop.toggle()
-            self.syncWidgetVisibility()
+            self?.settings.alwaysOnDesktop.toggle()
         }
         menuBar.onQuit = { NSApp.terminate(nil) }
         menuBar.quotaText = { [weak self] in
@@ -71,8 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.menuBar = menuBar
         menuBar.applyEnabled(true)
 
-        // 「菜单栏模式」只控制桌面 widget 的显隐：开启后桌面干净，靠菜单栏 + 快捷键唤出
-        settings.onMenuBarModeChange = { [weak self] in self?.syncWidgetVisibility() }
+        // 三个显隐条件（菜单栏模式 / 始终显示在桌面 / 全屏时隐藏）统一走一次重算
+        settings.onVisibilityChange = { [weak self] in self?.syncWidgetVisibility() }
 
         // 全局快捷键唤出 widget（菜单栏模式下桌面是藏着的，快捷键是主入口）
         hotKeys.register(id: GlobalHotKeyManager.openWidgetID,
@@ -88,11 +88,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         widget?.show()
-        // show() 之后按设置统一一次显隐（菜单栏模式 / alwaysOnDesktop 关时仍要藏起来）
-        syncWidgetVisibility()
+        // show() 之后按三个显隐条件统一重算一次；同时装好全屏空间监听
+        installFullscreenObserver()
+        syncFullscreenState(force: true)
 
         installWidgetContextMenu()
         timers.start()
+        // 订阅「与 Apple 提醒事项同步」开关；初始值若为已开，会做一次静默对账
+        RemindersSyncService.shared.start()
         warmUp()
         // 调试开关：便于在设计校验时直接打开设置窗口截图
         // （`open -n App.app --args --show-settings`，也支持 ANCHOR_SHOW_SETTINGS=1 环境变量）
@@ -172,7 +175,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleAlwaysOnDesktop() {
         settings.alwaysOnDesktop.toggle()
-        syncWidgetVisibility()
     }
 
     @objc private func openSettingsAction() { openSettings() }
@@ -181,29 +183,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func quit() { NSApp.terminate(nil) }
 
-    // MARK: 菜单栏模式
+    // MARK: 菜单栏模式 / 全屏显隐
 
-    /// 桌面 widget 是否应该可见：
-    /// - 菜单栏模式开 → 桌面藏起来，只用菜单栏图标 / 快捷键（对标宣传页）
-    /// - 关 → 按 alwaysOnDesktop 决定（右键菜单里的「始终显示在桌面」）
+    /// 三个条件任意一个成立就藏起桌面 widget。集中在这里判断，避免设置页、
+    /// 右键菜单、全屏空间监听各自调 show/hide 互相覆盖。
+    private var shouldHideWidget: Bool {
+        if settings.menuBarMode { return true }
+        if !settings.alwaysOnDesktop { return true }
+        if settings.hideInFullscreen && isFullscreenSpace { return true }
+        return false
+    }
+
     private func syncWidgetVisibility() {
         guard let widget else { return }
-        if settings.menuBarMode || !settings.alwaysOnDesktop {
+        if shouldHideWidget {
             widget.hide()
         } else {
             widget.show()
         }
     }
 
+    /// 进入 / 退出全屏空间时系统会发 activeSpaceDidChangeNotification。
+    /// 用 selector 形式注册，避免在 Swift 6 严格并发下把 self 捕获进 @Sendable 闭包。
+    private func installFullscreenObserver() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(activeSpaceDidChange),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil
+        )
+    }
+
+    @objc private func activeSpaceDidChange() {
+        syncFullscreenState()
+    }
+
+    private func syncFullscreenState(force: Bool = false) {
+        let newValue = Self.isFullscreenSpace()
+        guard force || newValue != isFullscreenSpace else { return }
+        isFullscreenSpace = newValue
+        syncWidgetVisibility()
+    }
+
+    /// 全屏空间里菜单栏和 Dock 都被系统隐藏：visibleFrame 的顶边顶到 frame 顶边，
+    /// 且高度几乎等于 frame 高度。两个条件同时成立才判定，单独自动隐藏 Dock
+    /// 或单独自动隐藏菜单栏都不算，也不依赖屏幕录制权限。
+    /// 已知边界：两者都自动隐藏时仍会误判，所以 hideInFullscreen 默认关闭、由用户 opt-in。
+    private static func isFullscreenSpace() -> Bool {
+        guard let screen = NSScreen.main else { return false }
+        let frame = screen.frame
+        let visible = screen.visibleFrame
+        return abs(visible.maxY - frame.maxY) < 1.5
+            && abs(visible.height - frame.height) < 1.5
+    }
+
     /// 快捷键 / 菜单栏菜单唤出桌面 widget
     private func revealWidget() {
         guard let widget else { return }
-        widget.show()
-        widget.focus()
-        // 唤出后要让 alwaysOnDesktop 也保持一致，否则下次 sync 又把它藏回去
+        // 先改状态：alwaysOnDesktop 的 didSet 会重算一次显隐（可能把面板藏回去），
+        // 所以必须放在 show() 之前，最后用 show() 表达用户的主动唤出意图。
         if !settings.alwaysOnDesktop {
             settings.alwaysOnDesktop = true
         }
+        widget.show()
+        widget.focus()
     }
 
     /// 快捷键：widget 可见就藏起来，不可见就唤出来（对标"随时需要就能打开"）

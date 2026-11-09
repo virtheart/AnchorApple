@@ -8,6 +8,8 @@ struct SettingsRootView: View {
     @EnvironmentObject var timers: TimerManager
     @EnvironmentObject var settings: AppSettings
     @ObservedObject private var lang = LanguageManager.shared
+    /// 「与 Apple 提醒事项同步」的授权 / 同步结果反馈
+    @ObservedObject private var remindersSync = RemindersSyncService.shared
 
     /// 用 AppStorage 而不是 @State：语言切换会让整棵子树换 id 重建，
     /// @State 会丢，存在 defaults 里才能切完语言仍停在原来的 Tab。
@@ -127,6 +129,14 @@ struct SettingsRootView: View {
                 SettingsSwitch(isOn: $settings.syncWithReminders)
             }
             RowHint(text: "Synchronizing with Apple Reminders will allow you to send reminders to your Apple Watch, iPhone, or iPad.")
+            if settings.syncWithReminders, let status = remindersSync.statusMessage {
+                Text(status)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 10)
+            }
 
             HStack(spacing: 10) {
                 Text(planText).font(.system(size: 13))
@@ -167,10 +177,11 @@ struct SettingsRootView: View {
             }
 
             SettingsRow(label: "Always on Desktop") {
-                HStack(spacing: 10) {
-                    MutedLabel(text: "Animate Tray")
-                    SettingsSwitch(isOn: $settings.animateTray)
-                }
+                SettingsSwitch(isOn: $settings.alwaysOnDesktop)
+            }
+
+            SettingsRow(label: "Animate Tray") {
+                SettingsSwitch(isOn: $settings.animateTray)
             }
 
             SettingsRow(label: "Default Type") {
@@ -312,6 +323,22 @@ struct SettingsRootView: View {
                 SettingsSwitch(isOn: $settings.autoCloseNotification)
             }
             .frame(height: SettingsMetrics.rowHeight)
+
+            HStack(spacing: 8) {
+                Text("Full Screen Appearance")
+                    .font(.system(size: SettingsMetrics.sectionTitleSize, weight: .semibold))
+                Spacer(minLength: 12)
+                Picker("", selection: $settings.fullScreenAppearance) {
+                    ForEach(FullScreenAppearance.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 195)
+            }
+            .frame(height: SettingsMetrics.rowHeight)
+            RowHint(text: "Auto follows the system appearance; Dark and Light stay fixed.")
         }
         .frame(maxWidth: .infinity)
     }
@@ -581,7 +608,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return 356
         case .widget: return 524
-        case .notifications: return 508
+        case .notifications: return 556
         case .focus: return 552
         case .shortcuts: return 560
         case .about: return 512

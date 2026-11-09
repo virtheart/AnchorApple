@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import Combine
 import ServiceManagement
 
@@ -8,8 +9,14 @@ import ServiceManagement
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
 
-    @Published var alwaysOnDesktop: Bool { didSet { save(alwaysOnDesktop, "alwaysOnDesktop") } }
-    @Published var hideInFullscreen: Bool { didSet { save(hideInFullscreen, "hideInFullscreen") } }
+    /// 桌面 widget 三大显隐条件都走同一个回调，避免设置页 / 右键菜单 / 全屏监听
+    /// 各自维护一份判断而互相覆盖。
+    @Published var alwaysOnDesktop: Bool {
+        didSet { save(alwaysOnDesktop, "alwaysOnDesktop"); onVisibilityChange?() }
+    }
+    @Published var hideInFullscreen: Bool {
+        didSet { save(hideInFullscreen, "hideInFullscreen"); onVisibilityChange?() }
+    }
     @Published var collapseOnFocusLoss: Bool { didSet { save(collapseOnFocusLoss, "collapseOnFocusLoss") } }
     @Published var displayFullText: Bool { didSet { save(displayFullText, "displayFullText") } }
     @Published var syncWithReminders: Bool { didSet { save(syncWithReminders, "syncWithReminders") } }
@@ -28,6 +35,11 @@ final class AppSettings: ObservableObject {
     /// 全屏提醒自动关闭（对标 "Auto-close after 10 sec"）。
     /// 默认关闭：提醒应当一直留在屏幕上，只有用户主动打开这个开关才自动收掉。
     @Published var autoCloseNotification: Bool { didSet { save(autoCloseNotification, "autoCloseNotification") } }
+    /// 全屏提醒的外观：跟随系统 / 固定深色 / 固定浅色。默认固定深色 ——
+    /// 虚化材质跟随系统时，浅色外观下会变成灰白，白字会看不清。
+    @Published var fullScreenAppearance: FullScreenAppearance {
+        didSet { save(fullScreenAppearance.rawValue, "fullScreenAppearance") }
+    }
     /// 登录时启动（ServiceManagement，非 App Store 分发时可能注册失败，只记录状态）
     @Published var launchAtLogin: Bool { didSet { save(launchAtLogin, "launchAtLogin"); applyLaunchAtLogin() } }
     /// Widget 页：效果样式 / 摆放位置 / 尺寸 / 所在屏幕 / 托盘动画
@@ -39,7 +51,9 @@ final class AppSettings: ObservableObject {
     @Published var defaultCreationType: Int { didSet { save(defaultCreationType, "defaultCreationType") } }
     /// 菜单栏模式（对标宣传页 "Menu bar Mode"）：把桌面 widget 藏起来，
     /// 改用菜单栏图标 + 全局快捷键唤出。
-    @Published var menuBarMode: Bool { didSet { save(menuBarMode, "menuBarMode"); onMenuBarModeChange?() } }
+    @Published var menuBarMode: Bool {
+        didSet { save(menuBarMode, "menuBarMode"); onVisibilityChange?() }
+    }
     /// 唤出 widget 的全局快捷键（默认 ⌥⌘A），改动后要重新注册热键
     @Published var openWidgetHotKey: HotKeyBinding {
         didSet {
@@ -53,8 +67,8 @@ final class AppSettings: ObservableObject {
 
     /// Widget 需要按新位置/新屏幕重新摆放时触发
     var onLayoutChange: (() -> Void)?
-    /// 菜单栏模式开关变化时触发（建 / 撤状态项、显示 / 隐藏桌面 widget）
-    var onMenuBarModeChange: (() -> Void)?
+    /// alwaysOnDesktop / hideInFullscreen / menuBarMode 任一变化都要重算一次显隐
+    var onVisibilityChange: (() -> Void)?
     /// 快捷键变化时触发（重新注册全局热键）
     var onHotKeyChange: (() -> Void)?
 
@@ -62,7 +76,9 @@ final class AppSettings: ObservableObject {
 
     private init() {
         alwaysOnDesktop = AppSettings.bool("alwaysOnDesktop", default: true)
-        hideInFullscreen = AppSettings.bool("hideInFullscreen", default: true)
+        // 真接线后默认关闭：全屏空间检测依赖菜单栏/Dock 的隐藏信号，系统若开了
+        // 「自动隐藏菜单栏」可能误判。让用户主动打开，避免升级后 widget 无故消失。
+        hideInFullscreen = AppSettings.bool("hideInFullscreen", default: false)
         collapseOnFocusLoss = AppSettings.bool("collapseOnFocusLoss", default: true)
         displayFullText = AppSettings.bool("displayFullText", default: false)
         syncWithReminders = AppSettings.bool("syncWithReminders", default: false)
@@ -75,6 +91,11 @@ final class AppSettings: ObservableObject {
         isPro = AppSettings.bool("isPro", default: false)
         // 默认关闭，用户需要时自己在 Notifications 页打开
         autoCloseNotification = AppSettings.bool("autoCloseNotification", default: false)
+        // 默认固定深色（opt-out 而非 opt-in）：浅色系统外观下虚化材质变灰白，
+        // 白字会糊在背景里，所以不跟随系统，除非用户主动选 Auto / Light。
+        fullScreenAppearance = FullScreenAppearance(
+            rawValue: UserDefaults.standard.object(forKey: "fullScreenAppearance") as? Int
+                ?? FullScreenAppearance.dark.rawValue) ?? .dark
         launchAtLogin = SMAppService.mainApp.status == .enabled
         widgetEffect = WidgetEffect(rawValue: UserDefaults.standard.object(forKey: "widgetEffect") as? Int ?? 1) ?? .liquidGlass
         widgetPosition = WidgetPosition(rawValue: UserDefaults.standard.object(forKey: "widgetPosition") as? Int ?? 2) ?? .custom
@@ -118,6 +139,35 @@ final class AppSettings: ObservableObject {
         } catch {
             // 未签名 / 不在 /Applications 时注册会失败；这里不打断设置流程，
             // 下次启动会以系统真实状态为准（init 里读 SMAppService.status）
+        }
+    }
+}
+
+// MARK: - 全屏提醒外观
+
+enum FullScreenAppearance: Int, CaseIterable, Identifiable {
+    case auto = 0
+    case dark = 1
+    case light = 2
+
+    var id: Int { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .auto: return "Auto"
+        case .dark: return "Dark"
+        case .light: return "Light"
+        }
+    }
+
+    /// 施加到通知窗口的 NSAppearance；auto 返回 nil 让它继承系统外观。
+    /// NSVisualEffectView 的材质是按 effectiveAppearance 渲染的，所以
+    /// 「固定深色」必须落在 window 上，只改 SwiftUI 文字颜色不够。
+    var windowAppearance: NSAppearance? {
+        switch self {
+        case .auto: return nil
+        case .dark: return NSAppearance(named: .darkAqua)
+        case .light: return NSAppearance(named: .aqua)
         }
     }
 }

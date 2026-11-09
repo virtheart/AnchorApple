@@ -55,6 +55,9 @@ enum DMDesign {
     /// 线性外推命中 0.476 需 a ≈ 0.39。对应二进制里的 baseGlassTintAlpha。
     static let glassTintAlpha: CGFloat = 0.39
     static let glassOverlayAlpha: CGFloat = 0.0
+    /// Frozen Blur 相对 Liquid Glass 额外压暗的 tint：材质定格后不再透出动态高光，
+    /// 靠这一点差值让两种「小组件效果」在视觉上真的分得开。
+    static let frozenGlassTintBoost: CGFloat = 0.07
     /// 对标有明显、扩散更宽的柔和投影
     static let glassShadow: Color = .black.opacity(0.55)
     static let glassShadowRadius: CGFloat = 18
@@ -197,8 +200,12 @@ enum DMDesign {
         (0.00, 0.70),
         (0.00, 1.00),
     ]
-    /// 同一走向的轻微压暗，只压下半屏，保证白字可读又不至于整屏发黑
-    static let reminderDimBottom: CGFloat = 0.16
+    /// 同一走向的轻微压暗，只压下半屏，保证白字可读又不至于整屏发黑。
+    /// 本轮调色 0.16 → 0.22：配合高斯模糊后视觉浓度会被摊薄，略加深一档。
+    static let reminderDimBottom: CGFloat = 0.22
+    /// 渐变压暗层的高斯模糊半径：7 段 stop 的线性插值本身是分段直线，
+    /// 模糊后过渡才像真正的高斯衰减，看不出折点。
+    static let reminderDimBlur: CGFloat = 60
 
     // MARK: 动效（逐帧曲线：47ms 启动 / 279ms 峰值 / 453ms 收敛 / 过冲 10.8%）
 
