@@ -74,18 +74,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 三个显隐条件（菜单栏模式 / 始终显示在桌面 / 全屏时隐藏）统一走一次重算
         settings.onVisibilityChange = { [weak self] in self?.syncWidgetVisibility() }
 
-        // 全局快捷键唤出 widget（菜单栏模式下桌面是藏着的，快捷键是主入口）
-        hotKeys.register(id: GlobalHotKeyManager.openWidgetID,
-                         binding: settings.openWidgetHotKey) { [weak self] in
-            self?.toggleWidgetVisibility()
-        }
-        settings.onHotKeyChange = { [weak self] in
-            guard let self else { return }
-            self.hotKeys.register(id: GlobalHotKeyManager.openWidgetID,
-                                  binding: self.settings.openWidgetHotKey) { [weak self] in
-                self?.toggleWidgetVisibility()
-            }
-        }
+        // 全局快捷键：唤出 widget / 取消最近一条 / 4 条快速计时
+        registerHotKeys()
+        settings.onHotKeyChange = { [weak self] in self?.registerHotKeys() }
 
         widget?.show()
         // show() 之后按三个显隐条件统一重算一次；同时装好全屏空间监听
@@ -104,6 +95,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if wantsSettings {
             openSettings()
         }
+    }
+
+    // MARK: 全局快捷键
+    //
+    // TODO(待完成): 快捷键**运行时实际触发尚未验证** —— 本机测试暂未触发。
+    // 回调表接线已修正（register/unregister 直接维护 Carbon 回调读取的
+    // sharedActions），但还需继续排查 Carbon 注册、事件回调与沙盒环境的实际链路。
+
+    /// 统一注册所有热键。设置页改绑定后 `onHotKeyChange` 会再调一次，
+    /// 未设置绑定的项先 unregister，避免旧组合键还占着。
+    private func registerHotKeys() {
+        hotKeys.register(id: GlobalHotKeyManager.openWidgetID,
+                         binding: settings.openWidgetHotKey) { [weak self] in
+            self?.toggleWidgetVisibility()
+        }
+
+        if let binding = settings.cancelLastReminderHotKey {
+            hotKeys.register(id: GlobalHotKeyManager.cancelLastReminderID,
+                             binding: binding) { [weak self] in
+                self?.cancelLastReminder()
+            }
+        } else {
+            hotKeys.unregister(id: GlobalHotKeyManager.cancelLastReminderID)
+        }
+
+        for (index, shortcut) in settings.fastShortcuts.enumerated() {
+            let id = GlobalHotKeyManager.fastID(index)
+            guard let binding = shortcut.binding else {
+                hotKeys.unregister(id: id)
+                continue
+            }
+            let minutes = shortcut.minutes
+            hotKeys.register(id: id, binding: binding) { [weak self] in
+                self?.createFastTimer(minutes: minutes)
+            }
+        }
+    }
+
+    /// 取消最近创建的一条已提交计时（对标 "Cancel Last Reminder"）
+    private func cancelLastReminder() {
+        let submitted = timers.active.filter { timers.submitted.contains($0.id) }
+        guard let last = submitted.max(by: { $0.createdAt < $1.createdAt }) else { return }
+        timers.delete(id: last.id)
+    }
+
+    /// 快速计时：先把 widget 唤出来，再按默认类型创建一条 N 分钟的计时
+    private func createFastTimer(minutes: Int) {
+        revealWidget()
+        let mode: TimerMode = settings.defaultCreationType == 1 ? .task : .reminder
+        _ = timers.create(title: "",
+                          duration: TimeInterval(max(1, minutes) * 60),
+                          mode: mode)
     }
 
     /// 预热：把首次点击的冷启动开销（SF Symbols / 音频解码）从动画首帧前移。

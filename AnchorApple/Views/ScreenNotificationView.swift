@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 /// 对标 DeskMinder 的「Blur screen notification」——时间到了不是只响一声系统通知，
 /// 而是铺满整屏：桌面被大幅虚化 + 压暗，中间浮出 REMINDER / TASK COMPLETED 小字、
@@ -22,6 +23,8 @@ struct ScreenNotificationView: View {
     var onSnooze: (Int) -> Void
 
     @State private var contentIn = false
+    /// 队列里还有多少条待处理；presenter 是单例 ObservableObject
+    @ObservedObject private var presenter = ScreenNotificationPresenter.shared
 
     private var isTask: Bool { timer.mode == .task }
     /// 浅色外观下虚化材质是灰白的，白字会糊在背景里 —— 深色白字 / 浅色黑字。
@@ -87,14 +90,37 @@ struct ScreenNotificationView: View {
                                        style: .filled,
                                        isDark: isDark,
                                        action: onClose)
-                    NotificationButton(title: "Snooze for 5 minutes",
-                                       symbol: "clock",
-                                       style: .outlined,
-                                       isDark: isDark) {
-                        onSnooze(5)
+                    // 对标有 snooze menu：默认 5 分钟，点开可选 10 / 15
+                    Menu {
+                        Button("Snooze for 5 minutes") { onSnooze(5) }
+                        Button("Snooze for 10 minutes") { onSnooze(10) }
+                        Button("Snooze for 15 minutes") { onSnooze(15) }
+                    } label: {
+                        NotificationButtonLabel(title: "Snooze",
+                                                symbol: "clock",
+                                                style: .outlined,
+                                                isDark: isDark)
                     }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
                 }
                 .padding(.top, 28)
+
+                if presenter.pendingCount > 0 {
+                    HStack(spacing: 14) {
+                        Text(L("%lld more waiting", presenter.pendingCount))
+                            .font(.system(size: 12))
+                            .foregroundStyle(foreground.opacity(0.55))
+                        Button("Dismiss All") {
+                            presenter.dismissAll()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(foreground.opacity(0.80))
+                    }
+                    .padding(.top, 16)
+                }
             }
             .offset(y: -34 + (contentIn ? 0 : 10))
             .opacity(contentIn ? 1 : 0)
@@ -107,41 +133,59 @@ struct ScreenNotificationView: View {
     }
 }
 
-/// 通知里的按钮：Close 是半透明白底胶囊，Snooze 是描边胶囊（对标宣传图实测）
-struct NotificationButton: View {
-    enum Style { case filled, outlined }
+enum NotificationButtonStyle { case filled, outlined }
 
+/// 按钮视觉本体。抽出来是因为 Snooze 要用 `Menu`（5/10/15 分钟），
+/// Menu 的 label 不能复用 `Button`，只能复用这套外观。
+struct NotificationButtonLabel: View {
     let title: LocalizedStringKey
     let symbol: String
-    var style: Style = .outlined
+    var style: NotificationButtonStyle = .outlined
     /// 深色 = 白字白描边，浅色 = 黑字黑描边
+    var isDark: Bool = true
+    var hovering = false
+
+    private var ink: Color { isDark ? .white : .black }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .regular))
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 18)
+        .frame(height: 38)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(ink.opacity(style == .filled ? (hovering ? 0.24 : 0.17) : (hovering ? 0.10 : 0.0)))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(ink.opacity(style == .outlined ? 0.38 : 0.0), lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// 通知里的按钮：Close 是半透明白底胶囊，Snooze 是描边胶囊（对标宣传图实测）
+struct NotificationButton: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    var style: NotificationButtonStyle = .outlined
     var isDark: Bool = true
     var action: () -> Void
 
     @State private var hovering = false
 
-    private var ink: Color { isDark ? .white : .black }
-
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .regular))
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-            }
-            .foregroundStyle(ink)
-            .padding(.horizontal, 18)
-            .frame(height: 38)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(ink.opacity(style == .filled ? (hovering ? 0.24 : 0.17) : (hovering ? 0.10 : 0.0)))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(ink.opacity(style == .outlined ? 0.38 : 0.0), lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            NotificationButtonLabel(title: title,
+                                    symbol: symbol,
+                                    style: style,
+                                    isDark: isDark,
+                                    hovering: hovering)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -191,8 +235,11 @@ final class ScreenNotificationWindow: NSPanel {
 /// `dismiss()`，后一条会直接替换前一条，用户关掉最后一条时前面那些就彻底忘了。
 /// 现在当前这条被关掉（Close / Esc / 自动关闭）后，队列里的下一条自动接上。
 @MainActor
-final class ScreenNotificationPresenter {
+final class ScreenNotificationPresenter: ObservableObject {
     static let shared = ScreenNotificationPresenter()
+
+    /// 队列里还有多少条待处理（全屏视图底部显示「还有 N 条」）
+    @Published private(set) var pendingCount = 0
 
     /// 一条待展示的提醒。`onSnooze` 必须跟条目一起排队 ——
     /// 否则从队列里取出下一条时会用错 snooze 回调，把 A 延后成 B。
@@ -219,6 +266,7 @@ final class ScreenNotificationPresenter {
             // 同一个计时重复入队（重复 tick / snooze 后再次到点）只留一条
             if !queue.contains(where: { $0.timer.id == timer.id }) {
                 queue.append(entry)
+                pendingCount = queue.count
             }
             return
         }
@@ -311,9 +359,21 @@ final class ScreenNotificationPresenter {
         })
     }
 
+    /// 一次关掉当前这条 + 队列里的全部提醒
+    func dismissAll() {
+        queue.removeAll()
+        pendingCount = 0
+        dismiss()
+    }
+
     private func showNextIfNeeded() {
-        guard windows.isEmpty, !queue.isEmpty else { return }
-        show(queue.removeFirst())
+        guard windows.isEmpty, !queue.isEmpty else {
+            pendingCount = queue.count
+            return
+        }
+        let next = queue.removeFirst()
+        pendingCount = queue.count
+        show(next)
     }
 
     /// Auto 才跟随系统；固定值直接返回。用 `NSApp.effectiveAppearance` 判断，

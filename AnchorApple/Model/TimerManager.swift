@@ -18,8 +18,12 @@ final class TimerManager: ObservableObject {
     var draft: TimerReminder? { active.first { !submitted.contains($0.id) } }
     /// 最近到期优先：圆环不再按创建顺序，而是按 fireDate 升序，
     /// 「马上就到」的那条排第一位（最靠近按钮）。
+    /// 最近到期优先。暂停项按「冻结的剩余时间」参与排序 ——
+    /// 暂停久了 fireDate 已经过期，按 fireDate 排会一直霸占第一位。
     var rings: [TimerReminder] {
-        active.filter { submitted.contains($0.id) }.sorted { $0.fireDate < $1.fireDate }
+        let now = Date()
+        return active.filter { submitted.contains($0.id) }
+            .sorted { $0.remaining(at: now) < $1.remaining(at: now) }
     }
 
     private var ticker: Timer?
@@ -55,8 +59,9 @@ final class TimerManager: ObservableObject {
     }
 
     var canCreate: Bool { settings.isPro || active.count < DMDesign.freeTimerLimit }
+    /// 菜单栏只显示真正在倒计时的下一条；暂停项不算「即将到点」。
     var nextTimer: TimerReminder? {
-        active.filter { $0.state != .completed }.min { $0.fireDate < $1.fireDate }
+        active.filter { $0.state == .running }.min { $0.fireDate < $1.fireDate }
     }
 
     /// 给「与 Apple 提醒事项同步」用的只读快照。同步服务不直接读这里的
@@ -97,8 +102,9 @@ final class TimerManager: ObservableObject {
         }
         let shouldPlay = enabled && hasRunningTask
         if shouldPlay {
-            SoundManager.shared.startFocusLoop(
-                asset: FocusSound(rawValue: index)?.asset ?? .focus)
+            let sound = FocusSound(rawValue: index)
+            SoundManager.shared.startFocusLoop(asset: sound?.asset ?? .focus,
+                                               rate: sound?.rate ?? 1.0)
         } else {
             SoundManager.shared.stopFocusLoop()
         }
@@ -204,6 +210,41 @@ final class TimerManager: ObservableObject {
         persist()
     }
 
+    /// 暂停 / 继续。暂停时冻结剩余时间并撤掉系统通知；
+    /// 继续时用冻结的剩余时间重算 fireDate，而不是接着旧的绝对时间跑。
+    func togglePause(id: UUID) {
+        guard let index = active.firstIndex(where: { $0.id == id }) else { return }
+        switch active[index].state {
+        case .running:
+            active[index].pausedRemaining = active[index].remaining(at: Date())
+            active[index].state = .paused
+            NotificationService.shared.cancel(id: id)
+        case .paused:
+            let remaining = active[index].pausedRemaining ?? active[index].duration
+            active[index].state = .running
+            active[index].fireDate = Date().addingTimeInterval(remaining)
+            active[index].pausedRemaining = nil
+            NotificationService.shared.schedule(timer: active[index],
+                                               sound: settings.playNotificationSound)
+        case .completed:
+            return
+        }
+        if settings.hapticFeedback { HapticsService.tick() }
+        persist()
+    }
+
+    /// 清空历史（History 页的 Clear All）
+    func clearHistory() {
+        guard !history.isEmpty else { return }
+        history.removeAll()
+        persist()
+    }
+
+    /// 提示条自动消失时调用
+    func clearMessage() {
+        lastMessage = nil
+    }
+
     /// 重启后把过期但仍在列表里的定时器补记为完成
     private func reconcileOnLaunch() {
         let current = Date()
@@ -222,6 +263,10 @@ final class TimerManager: ObservableObject {
 
     private func persist() {
         syncFocusLoop()
+        // 历史只保留最近 500 条，避免 timers.json 无限增长
+        if history.count > 500 {
+            history = Array(history.prefix(500))
+        }
         let store = Store(active: active, history: history, submitted: Array(submitted))
         guard let data = try? JSONEncoder().encode(store) else { return }
         try? data.write(to: storeURL, options: .atomic)

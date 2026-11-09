@@ -19,10 +19,6 @@ struct SettingsRootView: View {
         nonmutating set { selectionRaw = newValue.rawValue }
     }
 
-    @State private var m1 = 5
-    @State private var m2 = 10
-    @State private var m3 = 15
-    @State private var m4 = 25
     @State private var showPro = false
     /// 全局快捷键录制器
     @StateObject private var recorder = ShortcutRecorder()
@@ -126,7 +122,13 @@ struct SettingsRootView: View {
             RowHint(text: "Hide the widget from your desktop and open it using a shortcut whenever needed.")
 
             SettingsRow(label: "Sync with Apple Reminders", showsDivider: false) {
-                SettingsSwitch(isOn: $settings.syncWithReminders)
+                HStack(spacing: 10) {
+                    Button("Sync Now") { remindersSync.syncNow() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(!settings.syncWithReminders)
+                    SettingsSwitch(isOn: $settings.syncWithReminders)
+                }
             }
             RowHint(text: "Synchronizing with Apple Reminders will allow you to send reminders to your Apple Watch, iPhone, or iPad.")
             if settings.syncWithReminders, let status = remindersSync.statusMessage {
@@ -414,7 +416,7 @@ struct SettingsRootView: View {
             SettingsRow(label: "Open Widget") {
                 hotKeyButton(.openWidget)
             }
-            SettingsRow(label: "Cancel Last Reminder") { recordButton() }
+            SettingsRow(label: "Cancel Last Reminder") { hotKeyButton(.cancelLastReminder) }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("Fast Shortcuts")
@@ -426,17 +428,25 @@ struct SettingsRootView: View {
             .padding(.top, 26)
             .padding(.bottom, 10)
 
-            fastRow(minutes: $m1)
-            fastRow(minutes: $m2)
-            fastRow(minutes: $m3)
-            fastRow(minutes: $m4)
+            ForEach(settings.fastShortcuts.indices, id: \.self) { index in
+                fastRow(index: index)
+            }
         }
     }
 
-    private func fastRow(minutes: Binding<Int>) -> some View {
+    private func fastRow(index: Int) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 16) {
-                TextField("", value: minutes, format: .number)
+                TextField("", value: Binding(
+                    get: {
+                        settings.fastShortcuts.indices.contains(index)
+                            ? settings.fastShortcuts[index].minutes : 5
+                    },
+                    set: { newValue in
+                        guard settings.fastShortcuts.indices.contains(index) else { return }
+                        settings.fastShortcuts[index].minutes = max(1, min(999, newValue))
+                    }
+                ), format: .number)
                     .textFieldStyle(.plain)
                     .multilineTextAlignment(.center)
                     .font(.system(size: 14))
@@ -447,18 +457,12 @@ struct SettingsRootView: View {
                     )
                 Text("min timer").font(.system(size: SettingsMetrics.rowLabelSize))
                 Spacer()
-                recordButton()
+                // 与 Open Widget 共用同一套录制器；未设置时显示 "Not set"
+                hotKeyButton(.fast(index))
             }
             .frame(height: SettingsMetrics.rowHeight)
             SettingsDivider()
         }
-    }
-
-    /// 系统 Liquid Glass 按钮样式（macOS 26+），不再自绘白胶囊
-    private func recordButton() -> some View {
-        Button("Record Shortcut") { }
-            .buttonStyle(.glass)
-            .controlSize(.regular)
     }
 
     // MARK: 全局快捷键录制
@@ -534,6 +538,7 @@ struct SettingsRootView: View {
 
             HStack(spacing: 10) {
                 Button {
+                    NSWorkspace.shared.open(AppLinks.website)
                 } label: {
                     HStack(spacing: 4) {
                         Text("Visit our Website")
@@ -546,16 +551,21 @@ struct SettingsRootView: View {
 
                 Spacer()
 
-                aboutButton("App Review")
-                aboutButton("Contact us")
+                aboutButton("App Review") {
+                    NSWorkspace.shared.open(AppLinks.website)
+                }
+                aboutButton("Contact us") {
+                    NSWorkspace.shared.open(AppLinks.supportMail)
+                }
             }
             .padding(.top, 18)
         }
         .frame(maxWidth: .infinity)
     }
 
-    private func aboutButton(_ title: LocalizedStringKey) -> some View {
-        Button(title) { }
+    private func aboutButton(_ title: LocalizedStringKey,
+                             action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
             .buttonStyle(.plain)
             .font(.system(size: 13))
             .padding(.horizontal, 14)
@@ -666,26 +676,106 @@ struct AppGlyph: View {
 private struct ProPaywallView: View {
     @EnvironmentObject var settings: AppSettings
     @Environment(\.dismiss) var dismiss
+    @State private var selected: MembershipPlan = .lifetimePro
 
     var body: some View {
-        VStack(spacing: 14) {
-            AppGlyph(size: 64)
-            Text("Get PRO").font(.title2.bold())
-            VStack(alignment: .leading, spacing: 7) {
-                Label("Unlimited reminders and tasks", systemImage: "checkmark")
-                Label("Keep track of all your timers history", systemImage: "checkmark")
-                Label("Lifetime purchase forever", systemImage: "checkmark")
+        VStack(spacing: 0) {
+            AppGlyph(size: 56)
+            Text("Anchor PRO").font(.title2.bold())
+                .padding(.top, 8)
+            Text("Unlimited reminders, full history and every advanced feature.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 4)
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
+                                GridItem(.flexible(), spacing: 10)],
+                      spacing: 10) {
+                ForEach(MembershipPlan.allCases) { plan in
+                    planCard(plan)
+                }
             }
-            .font(.callout)
-            Text("Local demo build: a real in-app purchase needs App Store Connect products and code signing.")
-                .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Button("Restore Purchases") { }
-                Button("Unlock locally") { settings.isPro = true; dismiss() }
+            .padding(.top, 16)
+
+            Text("Account login and in-app purchase are coming soon. Plans can be activated on our website for now.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
+
+            HStack(spacing: 10) {
+                Button("Restore Purchases") { openWebsite() }
+                Button("Continue on the Web") { openWebsite() }
                     .buttonStyle(.borderedProminent)
+                if settings.isPro {
+                    Text("PRO unlocked")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
             }
+            .padding(.top, 14)
+
+            #if DEBUG
+            // 正式构建不出现：账号 / 支付上线前只用于本地调试
+            Button("Unlock locally (debug)") {
+                settings.isPro = true
+                dismiss()
+            }
+            .buttonStyle(.plain)
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .padding(.top, 10)
+            #endif
         }
-        .padding(26)
-        .frame(width: 390, height: 300)
+        .padding(24)
+        .frame(width: 470, height: 520)
+    }
+
+    private func planCard(_ plan: MembershipPlan) -> some View {
+        Button { selected = plan } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(plan.title)
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 4)
+                    if let badge = plan.badge {
+                        Text(badge)
+                            .font(.system(size: 9, weight: .bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                    }
+                }
+                Text(plan.price)
+                    .font(.system(size: 20, weight: .bold))
+                Text(plan.subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(selected == plan
+                          ? Color.accentColor.opacity(0.12)
+                          : Color.primary.opacity(0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(selected == plan
+                            ? Color.accentColor.opacity(0.70)
+                            : Color.primary.opacity(0.10),
+                            lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func openWebsite() {
+        NSWorkspace.shared.open(AppLinks.website)
     }
 }

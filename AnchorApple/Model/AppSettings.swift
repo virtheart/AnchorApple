@@ -63,6 +63,19 @@ final class AppSettings: ObservableObject {
             onHotKeyChange?()
         }
     }
+    /// 取消最近一条提醒的全局快捷键（默认未设置）
+    @Published var cancelLastReminderHotKey: HotKeyBinding? {
+        didSet {
+            saveCodable(cancelLastReminderHotKey, "cancelLastReminderHotKey")
+            onHotKeyChange?()
+        }
+    }
+    /// Shortcuts 页的 4 条快速计时：分钟数 + 可选热键。
+    /// 注意：改分钟数不需要重注册热键，所以 didSet 只持久化；
+    /// 绑定变化由 `ShortcutRecorder.finishRecording` 手动触发 onHotKeyChange。
+    @Published var fastShortcuts: [FastShortcut] {
+        didSet { saveCodable(fastShortcuts, "fastShortcuts") }
+    }
     @Published var animateTray: Bool { didSet { save(animateTray, "animateTray") } }
 
     /// Widget 需要按新位置/新屏幕重新摆放时触发
@@ -109,6 +122,8 @@ final class AppSettings: ObservableObject {
         } else {
             openWidgetHotKey = GlobalHotKeyManager.defaultOpenWidget
         }
+        cancelLastReminderHotKey = AppSettings.decode(HotKeyBinding.self, "cancelLastReminderHotKey")
+        fastShortcuts = AppSettings.decode([FastShortcut].self, "fastShortcuts") ?? FastShortcut.defaults
         animateTray = AppSettings.bool("animateTray", default: true)
     }
 
@@ -129,6 +144,20 @@ final class AppSettings: ObservableObject {
         defaults.set(value, forKey: key)
     }
 
+    /// Optional / 数组这类要 JSON 编码的字段：nil 时删 key，避免旧值残留
+    private func saveCodable<T: Encodable>(_ value: T?, _ key: String) {
+        guard let value, let data = try? JSONEncoder().encode(value) else {
+            defaults.removeObject(forKey: key)
+            return
+        }
+        defaults.set(data, forKey: key)
+    }
+
+    private static func decode<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
     private func applyLaunchAtLogin() {
         do {
             if launchAtLogin {
@@ -140,6 +169,81 @@ final class AppSettings: ObservableObject {
             // 未签名 / 不在 /Applications 时注册会失败；这里不打断设置流程，
             // 下次启动会以系统真实状态为准（init 里读 SMAppService.status）
         }
+    }
+}
+
+// MARK: - 快速计时
+
+/// Shortcuts 页的 4 条快速计时。分钟数持久化，热键可选（未设置就不注册）。
+struct FastShortcut: Codable, Equatable, Identifiable {
+    var id: Int
+    var minutes: Int
+    var binding: HotKeyBinding?
+
+    static let defaults: [FastShortcut] = [
+        FastShortcut(id: 0, minutes: 5, binding: nil),
+        FastShortcut(id: 1, minutes: 10, binding: nil),
+        FastShortcut(id: 2, minutes: 15, binding: nil),
+        FastShortcut(id: 3, minutes: 25, binding: nil),
+    ]
+}
+
+// MARK: - 会员套餐（账号 / 支付上线前先做占位）
+
+/// 四档会员。价格是人民币，最终以后端 / 网站结算页为准。
+enum MembershipPlan: Int, CaseIterable, Identifiable {
+    case monthly = 0
+    case yearly = 1
+    case lifetimeBasic = 2
+    case lifetimePro = 3
+
+    var id: Int { rawValue }
+
+    var price: String {
+        switch self {
+        case .monthly: return "¥5.9"
+        case .yearly: return "¥19.9"
+        case .lifetimeBasic: return "¥29.9"
+        case .lifetimePro: return "¥59.9"
+        }
+    }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .monthly: return "Monthly"
+        case .yearly: return "Yearly"
+        case .lifetimeBasic: return "Lifetime Basic"
+        case .lifetimePro: return "Lifetime Pro"
+        }
+    }
+
+    var subtitle: LocalizedStringKey {
+        switch self {
+        case .monthly: return "Billed every month"
+        case .yearly: return "Best for trying it out"
+        case .lifetimeBasic: return "Core features, one-time payment"
+        case .lifetimePro: return "Every advanced feature, forever"
+        }
+    }
+
+    var badge: LocalizedStringKey? {
+        switch self {
+        case .yearly: return "Save 72%"
+        case .lifetimePro: return "Best value"
+        default: return nil
+        }
+    }
+}
+
+// MARK: - 外部链接
+
+enum AppLinks {
+    /// 会员与账号系统上线前先用网站承接
+    static let website = URL(string: "https://anchor.virtheart.com")!
+    static let supportEmail = "support@virtheart.com"
+
+    static var supportMail: URL {
+        URL(string: "mailto:\(supportEmail)")!
     }
 }
 
@@ -238,6 +342,17 @@ enum FocusSound: Int, CaseIterable, Identifiable {
         case .heartBeat: return .pong
         case .binaural: return .focus
         case .relaxBeat: return .focus
+        }
+    }
+
+    /// binaural / relaxBeat 共用 Funky.m4a，用播放速率把听感区分开：
+    /// 速率越低越低沉、节奏越慢，不会出现「两张卡声音一模一样」。
+    var rate: Float {
+        switch self {
+        case .ticking: return 1.0
+        case .heartBeat: return 1.0
+        case .binaural: return 0.72
+        case .relaxBeat: return 0.88
         }
     }
 }

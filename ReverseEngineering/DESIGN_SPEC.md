@@ -985,3 +985,75 @@ widget 胶囊、只读完整文本、圆环 tooltip、菜单栏 tooltip、历史
 验证：`xcodebuild ... build` → **BUILD SUCCEEDED**，无新增 warning（仅既有两条
 `#SendableClosureCaptures` 与 AppIntents metadata）。xcstrings 110 → 117 条，
 JSON 合法。排队与浅色前景只做了编译与静态核对，未在本机造多条同时到点实测。
+
+---
+
+## 13. P0 / P1 收口（第十三轮）
+
+### 13.1 全局快捷键完全不触发（P0）
+
+`GlobalHotKeyManager.register()` 把回调写进实例字典 `actions`，但 Carbon 事件回调
+（C 函数指针）只能查静态表 `sharedActions`，而后者全库从未被赋值 —— 所有热键按下
+都静默无反应，菜单栏模式的「快捷键唤出」实际失效。
+
+修法：`register` / `unregister` 直接维护 `Self.sharedActions`，删掉死存储 `actions`。
+同时把热键体系扩到完整设置页：
+
+| id | 目标 | 默认 |
+|---|---|---|
+| 1 | Open Widget | ⌥⌘A |
+| 2 | Cancel Last Reminder | 未设置 |
+| 3–6 | 4 条 Fast Shortcuts（5 / 10 / 15 / 25 分钟） | 未设置 |
+
+`FastShortcut`（id + minutes + binding）以 JSON 存 `UserDefaults`；
+`HotKeyTarget` 增加 `cancelLastReminder` / `fast1...fast4`，
+`ShortcutRecorder` 按 target 读写对应字段。设置页 5 个原本空的
+`Button("Record Shortcut") { }` 全部换成真实的 `hotKeyButton`。
+
+### 13.2 品牌名（P0）
+
+系统通知标题从 `L("DeskMinder Timer")` 改为 `L("Anchor")`，
+`categoryIdentifier` 从 `DESKMINDER_REMINDER` 改为 `ANCHOR_REMINDER`。
+`DeskMinder` 现在只出现在「对标来源」注释里，不再出现在用户可见文案。
+
+### 13.3 会员体系占位（P0）
+
+真实账号 / 支付后端未上线，**不再做本地假解锁**：
+
+- `MembershipPlan` 四档：按月 ¥5.9 / 按年 ¥19.9 / 永久基础 ¥29.9 /
+  永久高级 ¥59.9，各带标题、副标题、角标。
+- `ProPaywallView` 改为 2×2 套餐卡 + 「Continue on the Web」，
+  打开 `https://anchor.virtheart.com`；文案明确写「账号登录与应用内购买即将上线，
+  目前可先在网站上开通」。
+- 只有 `#if DEBUG` 构建才显示「Unlock locally (debug)」，Release 不出现假解锁。
+- `AppLinks` 统一放网站与支持邮箱，About 页的 Website / App Review / Contact us
+  三个空按钮全部接上（Review 暂跳网站，等 App Store ID 再换）。
+
+### 13.4 暂停（P1）
+
+数据结构早有 `paused` / `pausedRemaining`，但没有任何入口。现在：
+
+- 点圆环 = 暂停 / 继续；悬停右上角 × 仍然只删除。
+- `togglePause`：暂停冻结 `pausedRemaining` 并撤掉系统通知；继续时用冻结值
+  重算 `fireDate`，不是接着旧的绝对时间跑。
+- 圆环暂停态描边变淡、中间显示 pause 图标。
+- `rings` 改按 `remaining(at:)` 排序（暂停久了 `fireDate` 已过期，按它排会霸占第一位）；
+  `nextTimer` 只取 `.running`，菜单栏不再把暂停项算成「即将到点」。
+
+### 13.5 其余 P1
+
+- **lastMessage 有 UI 了**：widget 容器底部显示 2.6s 的胶囊提示，
+  免费额度用尽 / 完成提示不再只赋值没人看。
+- **历史可清空 + 上限**：History 页垃圾桶按钮 + 确认框；`persist()` 裁剪到最近 500 条。
+- **搜索用 `displayTitle`**：空标题条目显示的是模式名，现在中英文都能搜到。
+- **四张音效卡终于不同**：`binaural` / `relaxBeat` 共用 `Funky.m4a`，
+  用 `AVAudioPlayer.rate`（0.72 / 0.88）区分，重播间隔按速率同步缩放。
+- **队列提示**：presenter 改 `ObservableObject`，`pendingCount` 驱动全屏底部
+  「还有 N 条待处理」+「全部关闭」（`dismissAll`）。
+- **Snooze 菜单**：5 / 10 / 15 分钟，按钮视觉抽成 `NotificationButtonLabel` 给 Menu 复用。
+- **Sync Now**：设置页同步行加按钮，跳过 600ms 去抖立即对账一次，
+  仍然只在用户主动点击时允许 TCC 弹窗。
+
+验证：`xcodebuild ... build` → **BUILD SUCCEEDED**，仅剩既有
+`TimerManager` 捕获警告与 AppIntents metadata。xcstrings 117 → 143 条。
+快捷键实际触发、暂停手感、Snooze 菜单、队列提示均未在本机实测。

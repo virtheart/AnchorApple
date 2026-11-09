@@ -16,6 +16,8 @@ struct CountdownRing: View {
     let timer: TimerReminder
     let now: Date
     var onDelete: () -> Void
+    /// 点圆环 = 暂停 / 继续（悬停右上角的 × 仍然只负责删除）
+    var onTogglePause: () -> Void = {}
     var onHoverChange: (Bool) -> Void = { _ in }
 
     @State private var hovered = false
@@ -33,16 +35,24 @@ struct CountdownRing: View {
                            lineWidth: DMDesign.countdownRingLineWidth)
             Circle()
                 .trim(from: 0, to: remainingFraction)
-                .stroke(Color.white,
+                .stroke(timer.state == .paused ? Color.white.opacity(0.45) : Color.white,
                         style: StrokeStyle(lineWidth: DMDesign.countdownRingLineWidth,
                                            lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text("\(minutes)")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white)
+            if timer.state == .paused {
+                Image(systemName: "pause.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+            } else {
+                Text("\(minutes)")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+            }
         }
         .frame(width: DMDesign.countdownRingSize, height: DMDesign.countdownRingSize)
         .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+        .contentShape(Circle())
+        .onTapGesture { onTogglePause() }
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(key: RingCentersKey.self,

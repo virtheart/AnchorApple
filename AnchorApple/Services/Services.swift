@@ -29,9 +29,9 @@ final class NotificationService {
             if !self.authorized { await self.requestIfNeeded() }
             guard self.authorized else { return }
             let content = UNMutableNotificationContent()
-            content.title = L("DeskMinder Timer")
+            content.title = L("Anchor")
             content.body = timer.displayTitle
-            content.categoryIdentifier = "DESKMINDER_REMINDER"
+            content.categoryIdentifier = "ANCHOR_REMINDER"
             if sound { content.sound = .default }
             let interval = max(1, timer.fireDate.timeIntervalSinceNow)
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
@@ -76,6 +76,8 @@ final class SoundManager {
     private var focusPlayer: AVAudioPlayer?
     /// 当前循环的音效，换选时用它判断是否需要重启播放器
     private var focusLoopAsset: SoundManager.Sound?
+    /// 当前循环的播放速率（四张卡共用三段素材时用来区分听感）
+    private var focusLoopRate: Float = 1
     /// 短音效按节奏重播的定时器（可无缝循环的长音效不需要）
     private var focusLoopTimer: Timer?
     /// 与 isPlaying 解耦的「循环已启动」标记：短音效两次播放之间 isPlaying
@@ -138,14 +140,17 @@ final class SoundManager {
         }
     }
 
-    func startFocusLoop(asset: SoundManager.Sound) {
-        let interval = loopInterval(for: asset)
+    func startFocusLoop(asset: SoundManager.Sound, rate: Float = 1.0) {
+        let clampedRate = max(0.5, min(2.0, rate))
+        // 速率同时影响重播间隔：慢放时单次播放更长，间隔也要按比例拉长
+        let interval = loopInterval(for: asset).map { $0 / Double(clampedRate) }
         // 长音效靠 isPlaying（被系统中断后要能自愈）；短音效靠定时器，
         // 因为两滴之间 isPlaying 本来就是 false。
         let stillPlaying = interval == nil
             ? (focusPlayer?.isPlaying == true)
             : (focusLoopTimer?.isValid == true)
-        guard !(focusLoopActive && focusLoopAsset == asset && stillPlaying) else { return }
+        guard !(focusLoopActive && focusLoopAsset == asset
+                && focusLoopRate == clampedRate && stillPlaying) else { return }
         stopFocusLoop()
         let resource: (String, String)
         switch asset {
@@ -157,10 +162,14 @@ final class SoundManager {
               let player = try? AVAudioPlayer(contentsOf: url) else { return }
         player.numberOfLoops = interval == nil ? -1 : 0
         player.volume = 0.6
+        // 四张卡只有三段素材：binaural / relaxBeat 共用 Funky，用速率区分
+        player.enableRate = true
+        player.rate = clampedRate
         player.prepareToPlay()
         player.play()
         focusPlayer = player
         focusLoopAsset = asset
+        focusLoopRate = clampedRate
         focusLoopActive = true
         if let interval {
             // 不捕获 self，避免 Timer 闭包跨并发域持有可变引用（Swift 6 会报错）
@@ -187,6 +196,7 @@ final class SoundManager {
         focusPlayer?.stop()
         focusPlayer = nil
         focusLoopAsset = nil
+        focusLoopRate = 1
     }
 
     func play(_ sound: Sound) {

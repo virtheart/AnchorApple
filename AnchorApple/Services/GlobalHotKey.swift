@@ -77,11 +77,15 @@ struct HotKeyBinding: Codable, Equatable {
 final class GlobalHotKeyManager {
     /// 每个热键一个 id（EventHotKeyID.id），注销时按 id 找
     private var refs: [UInt32: EventHotKeyRef] = [:]
-    private var actions: [UInt32: () -> Void] = [:]
     private static var sharedHandler: EventHandlerRef?
 
     /// 打开小组件：默认 ⌥⌘A
     static let openWidgetID: UInt32 = 1
+    /// 取消最近一条提醒
+    static let cancelLastReminderID: UInt32 = 2
+    /// 4 条快速计时的热键 id 从 3 开始连续分配
+    static func fastID(_ index: Int) -> UInt32 { UInt32(3 + index) }
+
     static let defaultOpenWidget = HotKeyBinding(keyCode: 0, modifiers: Int(optionKey) | Int(cmdKey))
 
     init() {
@@ -89,9 +93,13 @@ final class GlobalHotKeyManager {
     }
 
     /// 注册（重复注册同一 id 会先注销旧的）
+    ///
+    /// 回调必须同时写进 `sharedActions`：Carbon 的事件回调是 C 函数指针，
+    /// 只能查静态表。之前只写了实例字典 `actions`，而回调读的是 `sharedActions`，
+    /// 结果所有热键按下都静默无反应。
     func register(id: UInt32, binding: HotKeyBinding, action: @escaping () -> Void) {
         unregister(id: id)
-        actions[id] = action
+        Self.sharedActions[id] = action
         var ref: EventHotKeyRef?
         let hotKeyID = EventHotKeyID(signature: Self.signature, id: id)
         let status = RegisterEventHotKey(UInt32(binding.keyCode),
@@ -103,7 +111,7 @@ final class GlobalHotKeyManager {
         if status == noErr, let ref {
             refs[id] = ref
         } else {
-            actions[id] = nil
+            Self.sharedActions[id] = nil
             NSLog("GlobalHotKey: 注册失败 id=\(id) status=\(status)")
         }
     }
@@ -111,7 +119,7 @@ final class GlobalHotKeyManager {
     func unregister(id: UInt32) {
         if let ref = refs[id] { UnregisterEventHotKey(ref) }
         refs.removeValue(forKey: id)
-        actions.removeValue(forKey: id)
+        Self.sharedActions[id] = nil
     }
 
     private static let signature: OSType = 0x414E4348   // 'ANCH'
@@ -162,8 +170,33 @@ final class GlobalHotKeyManager {
 /// 用一个隐藏的 NSView 做 first responder 捕获 keyDown —— 这是 macOS 上
 /// 录制快捷键的标准做法：设置窗口激活时，真实按键一定送到这个 view，
 /// 不依赖辅助功能权限，也不依赖事件注入是否被本地 monitor 接受。
-enum HotKeyTarget: String, Hashable {
+enum HotKeyTarget: String, Hashable, CaseIterable {
     case openWidget
+    case cancelLastReminder
+    case fast1
+    case fast2
+    case fast3
+    case fast4
+
+    /// fast1...fast4 → 0...3，用于读写 `AppSettings.fastShortcuts`
+    var fastIndex: Int? {
+        switch self {
+        case .fast1: return 0
+        case .fast2: return 1
+        case .fast3: return 2
+        case .fast4: return 3
+        default: return nil
+        }
+    }
+
+    static func fast(_ index: Int) -> HotKeyTarget {
+        switch index {
+        case 0: return .fast1
+        case 1: return .fast2
+        case 2: return .fast3
+        default: return .fast4
+        }
+    }
 }
 
 /// 录制状态与结果。挂在设置页根视图上（@StateObject），
@@ -205,6 +238,16 @@ final class ShortcutRecorder: NSObject, ObservableObject {
         switch target {
         case .openWidget:
             AppSettings.shared.openWidgetHotKey = binding
+        case .cancelLastReminder:
+            AppSettings.shared.cancelLastReminderHotKey = binding
+        case .fast1, .fast2, .fast3, .fast4:
+            guard let index = target.fastIndex else { break }
+            var list = AppSettings.shared.fastShortcuts
+            guard list.indices.contains(index) else { break }
+            list[index].binding = binding
+            AppSettings.shared.fastShortcuts = list
+            // 改分钟数不会重注册热键，绑定变化要手动通知一次
+            AppSettings.shared.onHotKeyChange?()
         }
         bindingRevision += 1
         captured = nil
@@ -216,6 +259,14 @@ final class ShortcutRecorder: NSObject, ObservableObject {
         switch target {
         case .openWidget:
             return AppSettings.shared.openWidgetHotKey.displayText
+        case .cancelLastReminder:
+            return AppSettings.shared.cancelLastReminderHotKey?.displayText ?? L("Not set")
+        case .fast1, .fast2, .fast3, .fast4:
+            guard let index = target.fastIndex else { return L("Not set") }
+            let list = AppSettings.shared.fastShortcuts
+            guard list.indices.contains(index),
+                  let binding = list[index].binding else { return L("Not set") }
+            return binding.displayText
         }
     }
 

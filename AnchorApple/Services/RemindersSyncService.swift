@@ -94,6 +94,23 @@ final class RemindersSyncService: ObservableObject {
         }
     }
 
+    /// 设置页的「Sync Now」：跳过 600ms 去抖，立即对账一次。
+    /// 仍然只在用户主动点击时允许弹 TCC 授权框。
+    func syncNow() {
+        guard isEnabled else {
+            statusMessage = L("Toggle this switch again to grant Reminders access.")
+            return
+        }
+        let snapshot = TimerManager.shared.snapshot()
+        debounce?.cancel()
+        debounce = nil
+        pending = nil
+        pendingAllowsPrompt = false
+        Task { @MainActor in
+            await perform(snapshot, allowsPrompt: true)
+        }
+    }
+
     // MARK: 授权
 
     private func ensureAccess(allowsPrompt: Bool) async -> Bool {

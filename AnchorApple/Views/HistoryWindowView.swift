@@ -10,6 +10,7 @@ struct HistoryWindowView: View {
     @State private var filter: Filter = .all
     @State private var query = ""
     @State private var hoveredID: UUID?
+    @State private var showClearConfirm = false
 
     enum Filter: String, CaseIterable, Identifiable {
         case all
@@ -35,7 +36,8 @@ struct HistoryWindowView: View {
             case .tasks: modeOK = item.mode == .task
             case .reminders: modeOK = item.mode == .reminder
             }
-            let textOK = query.isEmpty || item.title.localizedCaseInsensitiveContains(query)
+            // 用 displayTitle 搜索：空标题条目在列表里显示的是模式名，搜英文/中文都能命中
+            let textOK = query.isEmpty || item.displayTitle.localizedCaseInsensitiveContains(query)
             return modeOK && textOK
         }
     }
@@ -54,6 +56,14 @@ struct HistoryWindowView: View {
         }
         .frame(minWidth: 480, minHeight: 380)
         .background(Color.clear)
+        .confirmationDialog("Clear all history?",
+                            isPresented: $showClearConfirm,
+                            titleVisibility: .visible) {
+            Button("Clear All", role: .destructive) { timers.clearHistory() }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This cannot be undone.")
+        }
     }
 
     // MARK: 顶部
@@ -73,6 +83,19 @@ struct HistoryWindowView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 300)
+
+            Button {
+                showClearConfirm = true
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Clear History")
+            .disabled(timers.history.isEmpty)
         }
         .padding(.horizontal, 20)
         .padding(.top, 2)

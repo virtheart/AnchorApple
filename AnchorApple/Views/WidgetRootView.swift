@@ -110,14 +110,16 @@ struct WidgetRootView: View {
                 buttonSlot
 
                 ForEach(rings) { item in
-                    CountdownRing(timer: item, now: timers.now) {
-                        timers.delete(id: item.id)
-                    } onHoverChange: { inside in
+                    CountdownRing(timer: item,
+                                  now: timers.now,
+                                  onDelete: { timers.delete(id: item.id) },
+                                  onTogglePause: { timers.togglePause(id: item.id) },
+                                  onHoverChange: { inside in
                         withAnimation(.easeOut(duration: 0.12)) {
                             if inside { hoveredRingID = item.id }
                             else if hoveredRingID == item.id { hoveredRingID = nil }
                         }
-                    }
+                    })
                     .modifier(ArcLiftEffect(progress: arcProgress, amplitude: arcAmplitude))
                     .padding(.leading, DMDesign.elementGap)
                 }
@@ -157,6 +159,26 @@ struct WidgetRootView: View {
         .onPreferenceChange(RingCentersKey.self) { ringCenters = $0 }
         .background(Color.clear)
         .overlay(alignment: .topLeading) { ringTooltip }
+        // lastMessage 以前只赋值没人显示：免费额度用尽、完成提示用户都看不到。
+        // 挂在容器底部，2.6s 自动清掉，不占主交互区。
+        .overlay(alignment: .bottom) {
+            if let message = timers.lastMessage {
+                Text(message)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.black.opacity(0.55)))
+                    .padding(.bottom, 4)
+                    .transition(.opacity)
+                    .task(id: message) {
+                        try? await Task.sleep(for: .seconds(2.6))
+                        guard !Task.isCancelled else { return }
+                        timers.clearMessage()
+                    }
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: timers.lastMessage)
         .onChange(of: rings.map(\.id)) { _, ids in
             if let hovered = hoveredRingID, !ids.contains(hovered) { hoveredRingID = nil }
         }
