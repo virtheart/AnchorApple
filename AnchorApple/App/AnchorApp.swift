@@ -207,9 +207,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item)
     }
 
-    /// 语言切换后，已打开的窗口标题要跟着改（AppKit 标题不参与 SwiftUI 重建）
+    /// 语言切换后，已打开的窗口标题要跟着改（AppKit 标题不参与 SwiftUI 重建）。
+    /// 设置窗口不在此列：它的标题是当前页签名，由 SwiftUI 的 `.navigationTitle` 驱动。
     private func syncWindowTitles() {
-        settingsWindow?.title = L("Settings")
         historyWindow?.title = L("History")
     }
 
@@ -342,26 +342,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         glass.contentView = hosting
     }
 
+    /// 设置窗口按 macOS 27 系统设置的形态建：标准不透明窗口 + `NSHostingController`。
+    /// 不能走 `makeGlassWindow`：系统设置的侧栏是实底材质、右侧是白底灰卡片，
+    /// 整窗玻璃会透出背后的窗口文字；而且工具栏要靠 hostingController 才能桥接成
+    /// 真正的 NSToolbar（前进/后退胶囊 + 标题）。
     private func openSettings() {
         if settingsWindow == nil {
             let size = DMDesign.settingsSize
-            let window = makeGlassWindow(size: size)
-            window.title = L("Settings")
-            // 对标截图里每个页签的窗口高度不同，切页时连窗口一起调整
-            let root = SettingsRootView(onPaneHeightChange: { [weak window] height in
-                guard let window else { return }
-                // 等这一帧的 SwiftUI 布局结束再改窗口尺寸，否则承载视图会按旧高度重新居中
-                DispatchQueue.main.async {
-                    var frame = window.frame
-                    let top = frame.maxY
-                    frame.size.height = height
-                    frame.origin.y = top - height
-                    window.setFrame(frame, display: true, animate: false)
-                }
-            })
-            .environmentObject(timers)
-            .environmentObject(settings)
-            host(root, in: window, size: size)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable,
+                                              .fullSizeContentView],
+                                  backing: .buffered,
+                                  defer: false)
+            window.titlebarSeparatorStyle = .none
+            window.isReleasedWhenClosed = false
+            // 侧栏 + 卡片两列，缩得太小会把控件挤出去
+            window.minSize = NSSize(width: 660, height: 480)
+            // 套一层 LocalizedRoot：切语言时整棵子树换 id 重建，文案与页签标题立即生效。
+            // 先把 root 建成局部值再交给闭包，避免闭包捕获 self 形成 AppDelegate ↔ 窗口循环引用。
+            let root = SettingsRootView().environmentObject(settings)
+            window.contentViewController = NSHostingController(rootView: LocalizedRoot { root })
+            window.setContentSize(size)
+            window.center()
             settingsWindow = window
         }
         settingsWindow?.makeKeyAndOrderFront(nil)

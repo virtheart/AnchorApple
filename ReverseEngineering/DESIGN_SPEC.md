@@ -1112,3 +1112,80 @@ JSON 合法。排队与浅色前景只做了编译与静态核对，未在本机
 验证：`xcodebuild ... build` → **BUILD SUCCEEDED**，**零 Swift 编译警告**
 （只剩 AppIntents metadata）。xcstrings 143 → 148 条，`sourceLanguage = en`。
 多屏三种策略、秒级 tick、dismiss 冷却均未在多显示器环境实测。
+
+---
+
+## 15. 设置界面按 macOS 27 风格改版（第十六轮）
+
+第十五轮是自绘卡片（SettingsCard / SettingsRow / SettingsSwitch），只做到「像」。
+本轮全部换成原生组件，把「像」变成「就是」：窗口结构、侧栏、分组卡片、行、
+开关、弹出菜单、前进后退都交给系统，自绘替代品删净。
+
+### 15.1 取证：真实系统设置的规格
+
+来源：用户提供的两张 1480x1296 参考图 + 本机「系统设置」的实时 AX / 窗口几何。
+真实系统设置窗口 = **740x648pt**，正好是参考图的 1/2，所以参考图像素值 /2 即 pt。
+
+| 项 | 值 | 取证方式 |
+|---|---|---|
+| 窗口 | 740x648pt | CGWindowList |
+| 侧栏宽 | 231.5pt | AX「分离器」值 |
+| 侧栏图标格 | 20x20pt，圆角 6 | 像素 |
+| 侧栏行距 | 31.5pt（同组）/ 45.5pt（跨组） | 像素 |
+| 卡片底色 / 详情底色 | #f7f7f7 / #ffffff，无描边 | 像素 |
+| 卡片左右内缩 / 圆角 | 20pt / 10pt | 像素 |
+| 卡片间距 / 带标题的段间距 | 10pt / 56pt | 像素 |
+| 行高 / 分隔线 | 38pt / #ebebeb 1pt，左右缩进 10pt | 像素 |
+| 选中胶囊 | #0070f5（系统蓝，不自绘） | 像素（转 sRGB 后取色） |
+| 弹出菜单高 | 20pt → `.controlSize(.small)` | 像素 |
+
+AX 结构：`SidebarNavigationSplitView` → 列表 + 搜索文本栏 + `分离器 231.5` +
+详情滚动区（`标题` 与 `container` 平级）。说明 Apple 自己也是原生侧栏 + 分组列表。
+
+### 15.2 换成了什么
+
+- 窗口：`NavigationSplitView`，用 `contentViewController = NSHostingController(...)`
+  —— 之前是 NSGlassEffectView + NSHostingView，SwiftUI 工具栏落不成真 NSToolbar。
+- 侧栏：`List(selection:)` + `.searchable(placement: .sidebar)` +
+  `.toolbar(removing: .sidebarToggle)`；选中胶囊、行高、滚动条、强调色全交给系统。
+- 详情：`Form { Section } .formStyle(.grouped)` —— 卡片底色、圆角、分隔线缩进、
+  section 标题与 footer 都由系统画。
+- 行：`LabeledContent` / `Toggle` / `Picker(.segmented)` / `Picker(.menu)`。
+- 工具栏：`ToolbarItemGroup(placement: .navigation)` 放返回/前进，`.navigationTitle`
+  驱动窗口标题；导航历史是真栈，前后按钮按栈可用性启用。
+- 文件拆分：`SettingsTab` / `SettingsSidebar` / `SettingsRootView` / 6 个 Pane /
+  `AppGlyph` / `ProPaywallView`。
+- 删除：`SettingsCard` / `SettingsRow` / `SettingsDivider` / `SettingsMetrics` /
+  `MutedLabel` / `RowHint` / `SettingsSwitch` / `SettingsCheckbox` / `LabelledSlider`。
+- `DMDesign` 设置段只留 `settingsSize 740x648`、`settingsSidebarWidth 231.5`、
+  `settingsCardRadius 10`（仅 Focus 页四张自绘音效卡需要）；
+  行高 / 间距 / 底色不再落第二份。
+
+### 15.3 实机对拍查出的两个真问题
+
+1. **侧栏列宽被静默忽略**：`navigationSplitViewColumnWidth` 写在 `.searchable` /
+   `.toolbar(removing:)` 之前时不吃，实测侧栏只有 143.5pt（AX 分离器值）。
+   逐档剥修饰器的探针确认：链上它之后再叠任一修饰器就失效。
+   → 把它放到修饰器链**最后**。修后像素边界 463px = 231.5pt，与参考图一致。
+2. **声音开关退化成复选框**：`LabeledContent` 内容位里的 `Toggle` 默认不是开关
+   （AX 报「复选框」）。→ 显式 `.toggleStyle(.switch)`。
+
+### 15.4 已接受的差异（不修）
+
+- `Form` 自带 8pt 顶部内缩，卡片顶边 71.5pt vs 系统设置 64pt。属于平台间距，
+  不写负偏移硬掰。
+- `LabeledContent` + small Picker 的行比系统设置高约 2pt。
+
+### 15.5 验证
+
+- `xcodebuild` → BUILD SUCCEEDED，零 Swift 警告。
+- 实机截图（`screencapture -x -o -l<windowID>`，转 sRGB 后取色）：详情 #ffffff、
+  卡片 #f7f7f7、选中 #0070f5 —— 与参考图同一组值；侧栏 231.5pt 逐像素对齐。
+  六个页面全部走查：General / Widget / Notifications / Focus / Shortcuts / About。
+- 取色必须先把截图转到 sRGB：screencapture 带显示器 ICC，参考图是 sRGB，
+  未转换时同一块蓝会读成 #2f6eed，转完才是 #0070f5。
+- 深色未截图：需要改系统外观，本轮没动。自绘色只剩品牌色与
+  `DMDesign.widgetFill`（widget 本体就是固定深色），其余全走 `.primary` /
+  `.tint` / 系统材质，随外观切换。
+- 遗留（行为问题，不属样式，本轮未改）：`AnchorApp` 的 `Settings { EmptyView() }`
+  占位会让 ⌘, 打开一个空白「Anchor设置」窗口，与菜单栏入口的真设置窗口并存。

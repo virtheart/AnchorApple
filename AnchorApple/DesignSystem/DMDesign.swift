@@ -166,10 +166,17 @@ enum DMDesign {
     static let timePreviewOffsetX: CGFloat = 24
     static let timeFieldWidth: CGFloat = 34
 
-    // MARK: 设置窗口（对标截图 1100px = 2x → 550pt 宽，高度按页签自适应）
+    // MARK: 设置窗口（macOS 27 系统设置风格）
+    //
+    // 取证：真实「系统设置」窗口 CGWindowList 几何 = 740x648pt，与用户参考图
+    // 1480x1296px 正好 2x；侧栏宽度取自其 AX 分离器值 231.5。
+    // 卡片底色 / 行高 / 分隔线缩进 / 分组间距全部由原生 Form(.grouped) 负责，
+    // 不在这里落第二份，所以只留窗口尺寸、侧栏宽度和自绘缩略图的圆角。
 
-    static let settingsSize = CGSize(width: 550, height: 532)
-    static let settingsBackground = Color(red: 0.93, green: 0.93, blue: 0.94)
+    static let settingsSize = CGSize(width: 740, height: 648)
+    static let settingsSidebarWidth: CGFloat = 231.5
+    /// 仅用于 Focus 页四张音效卡片（自绘缩略图格）；分组卡片圆角由系统决定
+    static let settingsCardRadius: CGFloat = 10
 
     // MARK: 全屏提醒（对标 MaskedVisualEffectBlur + maskImageName）
 
