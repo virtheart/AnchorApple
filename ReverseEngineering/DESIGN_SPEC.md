@@ -1057,3 +1057,58 @@ JSON 合法。排队与浅色前景只做了编译与静态核对，未在本机
 验证：`xcodebuild ... build` → **BUILD SUCCEEDED**，仅剩既有
 `TimerManager` 捕获警告与 AppIntents metadata。xcstrings 117 → 143 条。
 快捷键实际触发、暂停手感、Snooze 菜单、队列提示均未在本机实测。
+
+---
+
+## 14. 多屏提醒策略 + P2/P3 收口（第十四轮）
+
+### 14.1 全屏提醒铺哪块屏
+
+`AppSettings.screenTarget: ScreenTarget`，设置页 Notifications 页「Show On」：
+
+| 值 | 行为 |
+|---|---|
+| `allScreens`（默认） | `NSScreen.screens` 每块屏都铺完整提醒 |
+| `activeScreen` | `NSScreen.main`（当前接收键盘事件的活动屏） |
+| `screenUnderMouse` | `NSEvent.mouseLocation` 命中的屏，取不到再回退主屏 |
+
+以前副屏只铺一层虚化、不放内容，多屏用户容易漏看；现在**每块屏都渲染完整
+`ScreenNotificationView`**，任意一块屏点 Close / Esc 都会关闭全部窗口。
+`ScreenNotificationPresenter.targetScreens(for:)` 是唯一的选屏入口。
+
+### 14.2 P2 一致性与死代码
+
+- **本地化源语言统一**：`Localizable.xcstrings` 的 `sourceLanguage` 与
+  `project.xcproj` 的 `localizations.development` 都改回 `en`，
+  `supported` 加回 `zh-Hans`。之前是「源语言 zh-Hans + 只支持 en」的自相矛盾配置。
+- **`audioHapticsEnabled`**：get 从 `playDragSound || hapticFeedback` 改成 `&&`。
+  单独关掉声音后，总开关应显示为关，而不是「显示开、实际只响一半」。
+- **删死代码**：`WidgetBridge.openSettings` / `openHistory` 两个属性与
+  `AnchorApp` 里对应的赋值（全库无调用点）。
+- **`HotKeyBinding.keyName` 重写**：旧实现把 keyCode 49-57 当数字键（49 实际是空格），
+  真正的数字键 18-29 反而显示 `Key N`。改成完整的 keyCode → 名称字典，
+  覆盖字母 / 数字 / 标点 / 方向键 / F1-F15。
+- **调试环境变量**：`ANCHOR_WIDGET_TOPLEFT` 用 `#if DEBUG` 包裹，Release 不再生效。
+- **Swift 6 捕获警告清零**：`TimerManager` 的 ticker 闭包改走
+  `TimerManager.shared.tick()` 不捕获 self；`WidgetWindowController` 的失焦观察
+  把 `[weak self]` 放进 `Task` 捕获列表。两条 `#SendableClosureCaptures` 消失。
+
+### 14.3 P3 优化
+
+- **tick 降频**：0.25s 轮询仍保留（及时触发完成），但 `now` 只在秒变化时发布，
+  widget 视图树从每秒 4 次重算降到 1 次。
+- **dismiss 连点冷却**：0.25s 内重复 `dismiss()` 只认一次，避免连点 Close 时
+  把队列里的下一条也跳过去；`dismissAll` 会绕过冷却。
+- **同步状态更诚实**：`perform` 里任何 save / complete / remove / commit 失败
+  都会置 `hadError`，末尾改显示「无法同步」而不是「Synced N」。
+- **PlusButton 辅助标签**：跟随 `defaultCreationType` 显示 New Task / New Reminder，
+  不再固定 New Reminder。
+
+**未做 / 待确认**：没有新增测试 target 与 CI（xcodeproj 是 Xcode 27 新格式，
+手改 target 风险高）；`DEVELOPMENT_TEAM = 8B2KFNZMZG` 是否拥有
+`com.virtheart.anchor` 这个 App ID 需要账号侧确认；免费额度仍按 `active.count`
+（含草稿）计算。
+
+验证：`xcodebuild ... build` → **BUILD SUCCEEDED**，**零 Swift 编译警告**
+（只剩 AppIntents metadata）。xcstrings 143 → 148 条，`sourceLanguage = en`。
+多屏三种策略、秒级 tick、dismiss 冷却均未在多显示器环境实测。

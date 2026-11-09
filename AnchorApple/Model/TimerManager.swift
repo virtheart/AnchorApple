@@ -27,6 +27,8 @@ final class TimerManager: ObservableObject {
     }
 
     private var ticker: Timer?
+    /// `now` 上一次发布的秒数：0.25s 轮询只为及时完成，不需要每次都刷新 UI
+    private var lastPublishedSecond: Int = 0
     private let settings = AppSettings.shared
     private var cancellables: Set<AnyCancellable> = []
 
@@ -72,8 +74,10 @@ final class TimerManager: ObservableObject {
 
     func start() {
         ticker?.invalidate()
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+        // 不捕获 self：Timer 闭包跨并发域持有可变引用会触发
+        // #SendableClosureCaptures，直接走单例
+        ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
+            Task { @MainActor in TimerManager.shared.tick() }
         }
         reconcileOnLaunch()
     }
@@ -111,11 +115,18 @@ final class TimerManager: ObservableObject {
     }
 
     private func tick() {
-        now = Date()
+        let current = Date()
+        // 0.25s 轮询只为及时触发完成；now 每秒发布一次就够。
+        // 否则整棵 widget（圆环 / 胶囊 / 提示）每秒重算 4 次。
+        let second = Int(current.timeIntervalSince1970)
+        if second != lastPublishedSecond {
+            lastPublishedSecond = second
+            now = current
+        }
         var changed = false
-        for index in active.indices where active[index].state == .running && active[index].fireDate <= now {
+        for index in active.indices where active[index].state == .running && active[index].fireDate <= current {
             active[index].state = .completed
-            active[index].completedAt = now
+            active[index].completedAt = current
             let finished = active[index]
             history.insert(finished, at: 0)
             // 对标 "Notifications style"：Blur screen notification 铺满一屏，

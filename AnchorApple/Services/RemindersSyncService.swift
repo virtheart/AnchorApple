@@ -173,6 +173,9 @@ final class RemindersSyncService: ObservableObject {
         }
 
         var changed = false
+        /// 有任何一条 save / complete / remove / commit 失败，
+        /// 末尾就不要显示「Synced N」这种成功文案
+        var hadError = false
 
         for timer in desired {
             let uuid = timer.id.uuidString
@@ -209,6 +212,7 @@ final class RemindersSyncService: ObservableObject {
                 changed = true
             } catch {
                 Self.log.error("save reminder failed: \(error.localizedDescription, privacy: .public)")
+                hadError = true
             }
         }
 
@@ -222,6 +226,7 @@ final class RemindersSyncService: ObservableObject {
                 changed = true
             } catch {
                 Self.log.error("complete reminder failed: \(error.localizedDescription, privacy: .public)")
+                hadError = true
             }
         }
 
@@ -234,6 +239,7 @@ final class RemindersSyncService: ObservableObject {
                     changed = true
                 } catch {
                     Self.log.error("remove reminder failed: \(error.localizedDescription, privacy: .public)")
+                hadError = true
                 }
             }
             mapping.removeValue(forKey: uuid)
@@ -242,10 +248,16 @@ final class RemindersSyncService: ObservableObject {
         if changed {
             do { try store.commit() } catch {
                 Self.log.error("commit failed: \(error.localizedDescription, privacy: .public)")
+                hadError = true
             }
         }
         saveMapping(mapping)
-        statusMessage = desired.isEmpty ? nil : L("Synced %lld reminders", desired.count)
+        // 有失败就不要报「已同步 N 条」，否则用户会以为系统提醒事项里是全的
+        if hadError {
+            statusMessage = L("Could not sync with Reminders.")
+        } else {
+            statusMessage = desired.isEmpty ? nil : L("Synced %lld reminders", desired.count)
+        }
     }
 
     /// 只有标题 / 到期时间 / 完成态真的变了才写回 EventKit。

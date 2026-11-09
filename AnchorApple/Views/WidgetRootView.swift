@@ -257,7 +257,10 @@ struct WidgetRootView: View {
     /// 「+」与「×」同一位置交叉淡入淡出；图标切换比位移动画快
     private var buttonSlot: some View {
         ZStack {
-            PlusButton { timers.createDefault() }
+            PlusButton(accessibilityTitle: settings.defaultCreationType == 1
+                       ? "New Task" : "New Reminder") {
+                timers.createDefault()
+            }
                 .opacity(Double(max(0, 1 - e * 2.6)))
                 .scaleEffect(1 - 0.10 * e)
                 .allowsHitTesting(e < 0.05)

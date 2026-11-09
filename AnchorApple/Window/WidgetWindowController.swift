@@ -14,8 +14,6 @@ final class WidgetBridge: ObservableObject {
     /// 光标在拉伸手柄热区内。AppKit 的 local monitor 早于 SwiftUI DragGesture 收到
     /// mouseDown，必须此刻就禁止窗口拖拽，否则窗口被拖走会让 translation 错乱。
     var hoveringStretchHandle = false
-    var openSettings: (@MainActor () -> Void)?
-    var openHistory: (@MainActor () -> Void)?
 
     /// 对标 `_isWindowInUpperHalf`：决定悬停提示气泡朝下还是朝上。
     var isWindowInUpperHalf: Bool {
@@ -117,8 +115,10 @@ final class WidgetWindowController {
     /// 启动落点：按钮顶边距可视区顶边 launchTopGap(49pt)
     private func positionAtLaunch() {
         let size = DMDesign.containerSize
+        #if DEBUG
         // 视觉对标调试：把 widget 放到与对标相同的屏幕位置，保证玻璃后方内容一致。
         // ANCHOR_WIDGET_TOPLEFT="505,631" 使用 CGWindow bounds 的左上原点坐标。
+        // 仅 DEBUG 生效，Release 不会因为环境变量被挪走。
         if let spec = ProcessInfo.processInfo.environment["ANCHOR_WIDGET_TOPLEFT"],
            let comma = spec.firstIndex(of: ","),
            let x = Double(spec[..<comma]),
@@ -127,6 +127,7 @@ final class WidgetWindowController {
             panel.setFrameOrigin(NSPoint(x: x, y: screenH - topY - size.height))
             return
         }
+        #endif
         if settings.widgetPosition != .custom {
             applyLayout()
             return
@@ -244,10 +245,10 @@ final class WidgetWindowController {
             object: panel,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                guard let self,
-                      self.settings.collapseOnFocusLoss,
-                      self.bridge.isEditing else { return }
+            // 把 weak 放进 Task 的捕获列表，避免在并发闭包里引用可变 self
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard self.settings.collapseOnFocusLoss, self.bridge.isEditing else { return }
                 self.bridge.isEditing = false
             }
         }

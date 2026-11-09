@@ -4,6 +4,8 @@ import SwiftUI
 /// 实测：42x36pt 连续圆角 16、RGB #0D0D0D 完全不透明、白色细线「+」、柔和外阴影。
 /// 不使用 glassEffect / 深色半透明膜 / 白色描边高光——那些是之前颜色偏灰的原因。
 struct PlusButton: View {
+    /// VoiceOver 标签：跟随设置里的「默认创建类型」，不再固定说 New Reminder
+    var accessibilityTitle: LocalizedStringKey = "New Reminder"
     let action: () -> Void
 
     private var shape: RoundedRectangle {
@@ -26,7 +28,7 @@ struct PlusButton: View {
             .contentShape(shape)
         }
         .buttonStyle(WidgetButtonStyle())
-        .accessibilityLabel("New Reminder")
+        .accessibilityLabel(accessibilityTitle)
     }
 }
 

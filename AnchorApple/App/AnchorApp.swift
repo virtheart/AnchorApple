@@ -39,9 +39,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         widget = WidgetWindowController(timers: timers, settings: settings, bridge: bridge)
         // Widget 页改了 Monitor / Position 就重新摆一次
         settings.onLayoutChange = { [weak widget] in widget?.applyLayout() }
-        bridge.openSettings = { [weak self] in self?.openSettings() }
-        bridge.openHistory = { [weak self] in self?.openHistory() }
-
         // 菜单栏状态项常驻（对标宣传页：菜单栏里显示图标 + 剩余分钟数 + 悬停提示）
         let menuBar = MenuBarController(timers: timers, settings: settings)
         menuBar.onOpenSettings = { [weak self] in self?.openSettings() }

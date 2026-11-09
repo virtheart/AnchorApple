@@ -40,6 +40,10 @@ final class AppSettings: ObservableObject {
     @Published var fullScreenAppearance: FullScreenAppearance {
         didSet { save(fullScreenAppearance.rawValue, "fullScreenAppearance") }
     }
+    /// 全屏提醒铺在哪块屏：所有屏幕（默认）/ 活动屏 / 鼠标所在屏
+    @Published var screenTarget: ScreenTarget {
+        didSet { save(screenTarget.rawValue, "screenTarget") }
+    }
     /// 登录时启动（ServiceManagement，非 App Store 分发时可能注册失败，只记录状态）
     @Published var launchAtLogin: Bool { didSet { save(launchAtLogin, "launchAtLogin"); applyLaunchAtLogin() } }
     /// Widget 页：效果样式 / 摆放位置 / 尺寸 / 所在屏幕 / 托盘动画
@@ -109,6 +113,10 @@ final class AppSettings: ObservableObject {
         fullScreenAppearance = FullScreenAppearance(
             rawValue: UserDefaults.standard.object(forKey: "fullScreenAppearance") as? Int
                 ?? FullScreenAppearance.dark.rawValue) ?? .dark
+        // 默认所有屏幕：多屏用户在任何一块屏上都能看到提醒，不会漏
+        screenTarget = ScreenTarget(
+            rawValue: UserDefaults.standard.object(forKey: "screenTarget") as? Int
+                ?? ScreenTarget.allScreens.rawValue) ?? .allScreens
         launchAtLogin = SMAppService.mainApp.status == .enabled
         widgetEffect = WidgetEffect(rawValue: UserDefaults.standard.object(forKey: "widgetEffect") as? Int ?? 1) ?? .liquidGlass
         widgetPosition = WidgetPosition(rawValue: UserDefaults.standard.object(forKey: "widgetPosition") as? Int ?? 2) ?? .custom
@@ -129,9 +137,11 @@ final class AppSettings: ObservableObject {
 
     var usesBlurScreenNotification: Bool { notificationStyle == 1 }
 
-    /// Audio-Haptic Experiences 是「声音 + 触觉」一个开关，两边同步
+    /// Audio-Haptic Experiences 是「声音 + 触觉」一个开关，两边同步。
+    /// get 用 && 而不是 ||：只要用户单独关掉了其中一个（比如 Focus 页关了声音），
+    /// 这个总开关就应该显示为关，否则会出现「总开关显示开、实际只响一半」的错觉。
     var audioHapticsEnabled: Bool {
-        get { playDragSound || hapticFeedback }
+        get { playDragSound && hapticFeedback }
         set { playDragSound = newValue; hapticFeedback = newValue }
     }
 
@@ -244,6 +254,24 @@ enum AppLinks {
 
     static var supportMail: URL {
         URL(string: "mailto:\(supportEmail)")!
+    }
+}
+
+// MARK: - 全屏提醒的屏幕策略
+
+enum ScreenTarget: Int, CaseIterable, Identifiable {
+    case allScreens = 0
+    case activeScreen = 1
+    case screenUnderMouse = 2
+
+    var id: Int { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .allScreens: return "All Screens"
+        case .activeScreen: return "Active Screen"
+        case .screenUnderMouse: return "Screen Under Mouse"
+        }
     }
 }
 

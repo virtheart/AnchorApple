@@ -341,6 +341,22 @@ struct SettingsRootView: View {
             }
             .frame(height: SettingsMetrics.rowHeight)
             RowHint(text: "Auto follows the system appearance; Dark and Light stay fixed.")
+
+            HStack(spacing: 8) {
+                Text("Show On")
+                    .font(.system(size: SettingsMetrics.sectionTitleSize, weight: .semibold))
+                Spacer(minLength: 12)
+                Picker("", selection: $settings.screenTarget) {
+                    ForEach(ScreenTarget.allCases) { target in
+                        Text(target.title).tag(target)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.regular)
+                .frame(width: 195)
+            }
+            .frame(height: SettingsMetrics.rowHeight)
         }
         .frame(maxWidth: .infinity)
     }
@@ -618,7 +634,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return 356
         case .widget: return 524
-        case .notifications: return 556
+        case .notifications: return 604
         case .focus: return 552
         case .shortcuts: return 560
         case .about: return 512

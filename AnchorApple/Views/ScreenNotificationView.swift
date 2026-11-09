@@ -254,6 +254,8 @@ final class ScreenNotificationPresenter: ObservableObject {
     /// 对标 "Auto-close after 10 sec"：到点自动收掉，手动 Close / Esc 会取消
     private var autoCloseTask: Task<Void, Never>?
     private let autoCloseDelay: Duration = .seconds(10)
+    /// 上一次关闭的时间戳：连点 Close / Esc 时做 0.25s 冷却
+    private var lastDismissAt: TimeInterval = 0
 
     var isPresenting: Bool { !windows.isEmpty }
 
@@ -278,8 +280,7 @@ final class ScreenNotificationPresenter: ObservableObject {
         let isDark = Self.resolvedIsDark(for: appearance)
         let windowAppearance = appearance.windowAppearance
 
-        let screens = NSScreen.screens
-        let primary = NSScreen.main ?? screens.first
+        let screens = Self.targetScreens(for: AppSettings.shared.screenTarget)
 
         for screen in screens {
             let window = ScreenNotificationWindow(screen: screen)
@@ -287,29 +288,16 @@ final class ScreenNotificationPresenter: ObservableObject {
             // 只改 SwiftUI 的文字颜色不会影响 NSVisualEffectView 的明暗。
             window.appearance = windowAppearance
             window.onEscape = { [weak self] in self?.dismiss() }
-            let showsContent = (screen === primary)
             let timer = entry.timer
             let onSnooze = entry.onSnooze
-            let root = Group {
-                if showsContent {
-                    ScreenNotificationView(timer: timer,
-                                           isDark: isDark,
-                                           onClose: { [weak self] in self?.dismiss() },
-                                           onSnooze: { [weak self] minutes in
-                                               self?.dismiss()
-                                               onSnooze(minutes)
-                                           })
-                } else {
-                    // 副屏只铺同一层渐变虚化，不放内容
-                    VisualEffectBlur(material: .underWindowBackground,
-                                     blendingMode: .behindWindow,
-                                     tintAlpha: 0.015,
-                                     overlayAlpha: 0,
-                                     cornerRadius: 0,
-                                     verticalFade: DMDesign.reminderFadeStops)
-                        .ignoresSafeArea()
-                }
-            }
+            // 每块屏都放完整内容（以前副屏只有虚化层，用户在多屏上容易漏看）
+            let root = ScreenNotificationView(timer: timer,
+                                              isDark: isDark,
+                                              onClose: { [weak self] in self?.dismiss() },
+                                              onSnooze: { [weak self] minutes in
+                                                  self?.dismiss()
+                                                  onSnooze(minutes)
+                                              })
             let hosting = NSHostingView(rootView: LocalizedRoot(rebuildOnChange: false) { root })
             hosting.frame = screen.frame
             window.contentView = hosting
@@ -340,6 +328,11 @@ final class ScreenNotificationPresenter: ObservableObject {
     func dismiss() {
         autoCloseTask?.cancel()
         autoCloseTask = nil
+        // 连点 Close / Esc 会连续触发 dismiss；0.25s 内只认一次，
+        // 否则第二次会在窗口已空时把队列里的下一条也一起跳过去。
+        let stamp = Date().timeIntervalSince1970
+        guard stamp - lastDismissAt > 0.25 else { return }
+        lastDismissAt = stamp
         guard !windows.isEmpty else {
             showNextIfNeeded()
             return
@@ -363,6 +356,8 @@ final class ScreenNotificationPresenter: ObservableObject {
     func dismissAll() {
         queue.removeAll()
         pendingCount = 0
+        // 用户明确要全关，绕过连点冷却
+        lastDismissAt = 0
         dismiss()
     }
 
@@ -374,6 +369,23 @@ final class ScreenNotificationPresenter: ObservableObject {
         let next = queue.removeFirst()
         pendingCount = queue.count
         show(next)
+    }
+
+    /// 按设置决定铺到哪些屏幕。默认所有屏；活动屏用 `NSScreen.main`
+    /// （当前接收键盘事件的那块），鼠标屏用 `NSEvent.mouseLocation` 命中。
+    private static func targetScreens(for target: ScreenTarget) -> [NSScreen] {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return [] }
+        switch target {
+        case .allScreens:
+            return screens
+        case .activeScreen:
+            return [NSScreen.main ?? screens[0]]
+        case .screenUnderMouse:
+            let point = NSEvent.mouseLocation
+            return [screens.first { $0.frame.contains(point) }
+                    ?? NSScreen.main ?? screens[0]]
+        }
     }
 
     /// Auto 才跟随系统；固定值直接返回。用 `NSApp.effectiveAppearance` 判断，

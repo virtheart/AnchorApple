@@ -40,35 +40,31 @@ struct HotKeyBinding: Codable, Equatable {
         return s + HotKeyBinding.keyName(for: keyCode)
     }
 
-    /// 虚拟键码 → 字符（只处理常见可打印键，其余回退成 "Key N"）
+    /// 虚拟键码 → 字符。macOS 的 keyCode **不是 ASCII**：
+    /// 字母是 0/1/2/3/5/4/6/7/8/9/11/45/38/40/37/41/39/32/42/34/31/35/12/13/14/15/17/16，
+    /// 数字 1-9/0 是 18-21/23/22/26/28/25/29。
+    /// 旧实现把 49-57 当数字键，导致数字键全显示 "Key N"、空格键被误判成 "1"。
+    private static let keyNames: [Int32: String] = [
+        0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X",
+        8: "C", 9: "V", 11: "B", 12: "Q", 13: "W", 14: "E", 15: "R",
+        16: "Y", 17: "T",
+        18: "1", 19: "2", 20: "3", 21: "4", 22: "6", 23: "5",
+        24: "=", 25: "9", 26: "7", 27: "-", 28: "8", 29: "0",
+        30: "]", 31: "O", 32: "U", 33: "[", 34: "I", 35: "P",
+        36: "Return", 37: "L", 38: "J", 39: "'", 40: "K", 41: ";",
+        42: "\\", 43: ",", 44: "/", 45: "N", 46: "M", 47: ".",
+        48: "Tab", 49: "Space", 50: "`",
+        51: "Delete", 53: "Esc",
+        96: "F5", 97: "F6", 98: "F7", 99: "F3", 100: "F8", 101: "F9",
+        103: "F11", 105: "F13", 107: "F14", 109: "F10", 111: "F12",
+        113: "F15", 114: "Help", 115: "Home", 116: "Page Up",
+        117: "Forward Delete", 118: "F4", 119: "End", 120: "F2",
+        121: "Page Down", 122: "F1", 123: "←", 124: "→",
+        125: "↓", 126: "↑",
+    ]
+
     static func keyName(for code: Int32) -> String {
-        if code >= 49, code <= 57 { return String(code - 48) }                     // 1-9
-        if code >= 65, code <= 90 {                                              // A-Z
-            return String(UnicodeScalar(UInt8(code & 0x7F)))
-        }
-        switch code {
-        case 0: return "A"
-        case 1: return "S"
-        case 2: return "D"
-        case 3: return "F"
-        case 11: return "B"
-        case 14: return "Y"
-        case 12: return "Q"
-        case 15: return "R"
-        case 17: return "T"
-        case 19: return "O"
-        case 20: return "U"
-        case 21: return "["
-        case 22: return "]"
-        case 32: return "Space"
-        case 36: return "Return"
-        case 37: return "←"
-        case 38: return "↑"
-        case 39: return "→"
-        case 40: return "↓"
-        case 49: return "`"
-        default: return "Key \(code)"
-        }
+        keyNames[code] ?? "Key \(code)"
     }
 }
 
