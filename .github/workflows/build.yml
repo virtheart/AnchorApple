@@ -38,16 +38,17 @@ jobs:
           fi
 
       - name: Build (Release, unsigned)
-        # The project targets macOS 27.2. GitHub runners often lag behind on Xcode,
-        # so fall back to the runner's SDK when it is older. The app has been
-        # verified to compile against the macOS 26 SDK as well.
+        # Read the deployment target from the project; only lower it when the
+        # runner's SDK is older (GitHub images often lag behind Xcode).
         run: |
           set -o pipefail
+          PROJECT_TARGET=$(xcodebuild -project AnchorApple.xcodeproj -target AnchorApple -configuration Release -showBuildSettings 2>/dev/null | awk '/MACOSX_DEPLOYMENT_TARGET/ {print $3; exit}')
           SDK_VER=$(xcrun --sdk macosx --show-sdk-version)
+          PROJECT_MAJOR=${PROJECT_TARGET%%.*}
           SDK_MAJOR=${SDK_VER%%.*}
-          TARGET=27.2
-          if [ "$SDK_MAJOR" -lt 27 ]; then
-            echo "runner SDK $SDK_VER is older than 27.2 — lowering deployment target"
+          TARGET="$PROJECT_TARGET"
+          if [ "$PROJECT_MAJOR" -gt "$SDK_MAJOR" ]; then
+            echo "project targets macOS $PROJECT_TARGET but runner SDK is $SDK_VER — lowering to the SDK version"
             TARGET="$SDK_VER"
           fi
           echo "SDK=$SDK_VER deployment_target=$TARGET"
@@ -87,8 +88,9 @@ jobs:
           retention-days: 90
 
   release:
-    name: Attach app to GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Publish DMG
+    # Every main build refreshes the "latest" pre-release; v* tags create a
+    # versioned release. Keeps the download link stable for testers.
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -100,8 +102,11 @@ jobs:
           path: packages
           merge-multiple: true
 
-      - name: Create release
+      - name: Create or update release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Latest build' }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          generate_release_notes: ${{ startsWith(github.ref, 'refs/tags/v') }}
           files: packages/*.dmg
-          generate_release_notes: true
