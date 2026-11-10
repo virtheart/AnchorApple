@@ -23,6 +23,20 @@ jobs:
           xcodebuild -showsdks
           ls /Applications | grep -i '^Xcode' || true
 
+      - name: Check Xcode project format
+        # The project is stored in Xcode 27's new JSON format (project.xcproj).
+        # Xcode 26 and older only understand project.pbxproj, so hosted runners
+        # cannot open it yet. Fail with a clear reason instead of a vague error.
+        run: |
+          XCODE_MAJOR=$(xcodebuild -version | head -1 | awk '{print $2}' | cut -d. -f1)
+          echo "Xcode major version: $XCODE_MAJOR"
+          if [ -f AnchorApple.xcodeproj/project.xcproj ] && [ ! -f AnchorApple.xcodeproj/project.pbxproj ]; then
+            if [ "$XCODE_MAJOR" -lt 27 ]; then
+              echo "::error::This project uses the Xcode 27 project format (project.xcproj). The runner has Xcode $XCODE_MAJOR, which cannot open it. Use a self-hosted macOS runner with Xcode 27+, or wait for GitHub's hosted images to ship Xcode 27."
+              exit 1
+            fi
+          fi
+
       - name: Build (Release, unsigned)
         # The project targets macOS 27.2. GitHub runners often lag behind on Xcode,
         # so fall back to the runner's SDK when it is older. The app has been
@@ -46,21 +60,29 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build 2>&1 | tee build.log | tail -60
 
-      - name: Package .app
+      - name: Package DMG
         run: |
           APP="$PWD/build/Release/AnchorApple.app"
           if [ ! -d "$APP" ]; then
             echo "::error::AnchorApple.app was not produced"
             exit 1
           fi
-          ditto -c -k --sequesterRsrc --keepParent "$APP" AnchorApple-macOS.zip
-          ls -lh AnchorApple-macOS.zip
+          # Ad-hoc sign so the bundle is internally consistent; it is not
+          # notarized, so users still need to allow it in Gatekeeper.
+          codesign --force --deep --sign - "$APP"
+          STAGE="$PWD/build/dmg"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          cp -R "$APP" "$STAGE/"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "Anchor" -srcfolder "$STAGE" -ov -format UDZO "Anchor-macOS.dmg"
+          ls -lh Anchor-macOS.dmg
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AnchorApple-macOS
-          path: AnchorApple-macOS.zip
+          name: AnchorApple-macOS-dmg
+          path: Anchor-macOS.dmg
           if-no-files-found: error
           retention-days: 90
 
@@ -81,5 +103,5 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: packages/*.zip
+          files: packages/*.dmg
           generate_release_notes: true
