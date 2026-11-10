@@ -8,3 +8,7 @@ build/
 *.xcuserstate
 **/xcuserdata/
 .DS_Store
+
+# Python 缓存（宣传片混音脚本）
+__pycache__/
+*.pyc
