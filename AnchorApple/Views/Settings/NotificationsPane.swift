@@ -48,16 +48,6 @@ struct NotificationsPane: View {
 
             Section {
                 Toggle("Auto-close after 10 sec", isOn: $settings.autoCloseNotification)
-                LabeledContent("Appearance") {
-                    Picker("", selection: $settings.fullScreenAppearance) {
-                        ForEach(FullScreenAppearance.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 190)
-                }
                 LabeledContent("Show On") {
                     Picker("", selection: $settings.screenTarget) {
                         ForEach(ScreenTarget.allCases) { target in
@@ -71,8 +61,6 @@ struct NotificationsPane: View {
                 }
             } header: {
                 Text("Full Screen")
-            } footer: {
-                Text("Auto follows the system appearance; Dark and Light stay fixed.")
             }
         }
     }

@@ -35,11 +35,6 @@ final class AppSettings: ObservableObject {
     /// 全屏提醒自动关闭（对标 "Auto-close after 10 sec"）。
     /// 默认关闭：提醒应当一直留在屏幕上，只有用户主动打开这个开关才自动收掉。
     @Published var autoCloseNotification: Bool { didSet { save(autoCloseNotification, "autoCloseNotification") } }
-    /// 全屏提醒的外观：跟随系统 / 固定深色 / 固定浅色。默认固定深色 ——
-    /// 虚化材质跟随系统时，浅色外观下会变成灰白，白字会看不清。
-    @Published var fullScreenAppearance: FullScreenAppearance {
-        didSet { save(fullScreenAppearance.rawValue, "fullScreenAppearance") }
-    }
     /// 全屏提醒铺在哪块屏：所有屏幕（默认）/ 活动屏 / 鼠标所在屏
     @Published var screenTarget: ScreenTarget {
         didSet { save(screenTarget.rawValue, "screenTarget") }
@@ -108,11 +103,6 @@ final class AppSettings: ObservableObject {
         isPro = AppSettings.bool("isPro", default: false)
         // 默认关闭，用户需要时自己在 Notifications 页打开
         autoCloseNotification = AppSettings.bool("autoCloseNotification", default: false)
-        // 默认固定深色（opt-out 而非 opt-in）：浅色系统外观下虚化材质变灰白，
-        // 白字会糊在背景里，所以不跟随系统，除非用户主动选 Auto / Light。
-        fullScreenAppearance = FullScreenAppearance(
-            rawValue: UserDefaults.standard.object(forKey: "fullScreenAppearance") as? Int
-                ?? FullScreenAppearance.dark.rawValue) ?? .dark
         // 默认所有屏幕：多屏用户在任何一块屏上都能看到提醒，不会漏
         screenTarget = ScreenTarget(
             rawValue: UserDefaults.standard.object(forKey: "screenTarget") as? Int
@@ -271,35 +261,6 @@ enum ScreenTarget: Int, CaseIterable, Identifiable {
         case .allScreens: return "All Screens"
         case .activeScreen: return "Active Screen"
         case .screenUnderMouse: return "Screen Under Mouse"
-        }
-    }
-}
-
-// MARK: - 全屏提醒外观
-
-enum FullScreenAppearance: Int, CaseIterable, Identifiable {
-    case auto = 0
-    case dark = 1
-    case light = 2
-
-    var id: Int { rawValue }
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .auto: return "Auto"
-        case .dark: return "Dark"
-        case .light: return "Light"
-        }
-    }
-
-    /// 施加到通知窗口的 NSAppearance；auto 返回 nil 让它继承系统外观。
-    /// NSVisualEffectView 的材质是按 effectiveAppearance 渲染的，所以
-    /// 「固定深色」必须落在 window 上，只改 SwiftUI 文字颜色不够。
-    var windowAppearance: NSAppearance? {
-        switch self {
-        case .auto: return nil
-        case .dark: return NSAppearance(named: .darkAqua)
-        case .light: return NSAppearance(named: .aqua)
         }
     }
 }

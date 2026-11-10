@@ -17,8 +17,6 @@ import Combine
 /// - 设置页文案 `Blur screen notification` / `Showing test blur screen notification`
 struct ScreenNotificationView: View {
     let timer: TimerReminder
-    /// 当前生效的外观，由 presenter 按「全屏外观」设置 + 系统外观解析后传入
-    let isDark: Bool
     var onClose: () -> Void
     var onSnooze: (Int) -> Void
 
@@ -27,10 +25,10 @@ struct ScreenNotificationView: View {
     @ObservedObject private var presenter = ScreenNotificationPresenter.shared
 
     private var isTask: Bool { timer.mode == .task }
-    /// 浅色外观下虚化材质是灰白的，白字会糊在背景里 —— 深色白字 / 浅色黑字。
-    private var foreground: Color { isDark ? .white : .black }
-    /// 深色在底部压暗、浅色在底部提亮，两者都保证文字与背景有对比。
-    private var dim: Color { isDark ? .black : .white }
+    /// 全屏提醒固定深色白字，不做明暗切换。
+    private var foreground: Color { .white }
+    /// 底部压暗，保证白字与虚化背景有对比。
+    private var dim: Color { .black }
     /// 显式标类型，避免三元表达式被推断成 String 而绕过本地化
     private var badge: LocalizedStringKey {
         isTask ? "TASK COMPLETED" : "REMINDER"
@@ -88,7 +86,6 @@ struct ScreenNotificationView: View {
                     NotificationButton(title: "Close",
                                        symbol: "arrow.counterclockwise",
                                        style: .filled,
-                                       isDark: isDark,
                                        action: onClose)
                     // 对标有 snooze menu：默认 5 分钟，点开可选 10 / 15
                     Menu {
@@ -98,8 +95,7 @@ struct ScreenNotificationView: View {
                     } label: {
                         NotificationButtonLabel(title: "Snooze",
                                                 symbol: "clock",
-                                                style: .outlined,
-                                                isDark: isDark)
+                                                style: .outlined)
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
@@ -141,11 +137,9 @@ struct NotificationButtonLabel: View {
     let title: LocalizedStringKey
     let symbol: String
     var style: NotificationButtonStyle = .outlined
-    /// 深色 = 白字白描边，浅色 = 黑字黑描边
-    var isDark: Bool = true
     var hovering = false
 
-    private var ink: Color { isDark ? .white : .black }
+    private var ink: Color { .white }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -174,7 +168,6 @@ struct NotificationButton: View {
     let title: LocalizedStringKey
     let symbol: String
     var style: NotificationButtonStyle = .outlined
-    var isDark: Bool = true
     var action: () -> Void
 
     @State private var hovering = false
@@ -184,7 +177,6 @@ struct NotificationButton: View {
             NotificationButtonLabel(title: title,
                                     symbol: symbol,
                                     style: style,
-                                    isDark: isDark,
                                     hovering: hovering)
         }
         .buttonStyle(.plain)
@@ -276,23 +268,18 @@ final class ScreenNotificationPresenter: ObservableObject {
     }
 
     private func show(_ entry: Entry) {
-        let appearance = AppSettings.shared.fullScreenAppearance
-        let isDark = Self.resolvedIsDark(for: appearance)
-        let windowAppearance = appearance.windowAppearance
-
         let screens = Self.targetScreens(for: AppSettings.shared.screenTarget)
 
         for screen in screens {
             let window = ScreenNotificationWindow(screen: screen)
-            // 材质按 window 的 effectiveAppearance 渲染：固定深色 / 浅色必须落在窗口上，
-            // 只改 SwiftUI 的文字颜色不会影响 NSVisualEffectView 的明暗。
-            window.appearance = windowAppearance
+            // 全屏提醒固定深色：材质按 window 的 effectiveAppearance 渲染，必须把深色
+            // 落在窗口上，只改 SwiftUI 文字颜色不会影响 NSVisualEffectView 的明暗。
+            window.appearance = NSAppearance(named: .darkAqua)
             window.onEscape = { [weak self] in self?.dismiss() }
             let timer = entry.timer
             let onSnooze = entry.onSnooze
             // 每块屏都放完整内容（以前副屏只有虚化层，用户在多屏上容易漏看）
             let root = ScreenNotificationView(timer: timer,
-                                              isDark: isDark,
                                               onClose: { [weak self] in self?.dismiss() },
                                               onSnooze: { [weak self] minutes in
                                                   self?.dismiss()
@@ -385,17 +372,6 @@ final class ScreenNotificationPresenter: ObservableObject {
             let point = NSEvent.mouseLocation
             return [screens.first { $0.frame.contains(point) }
                     ?? NSScreen.main ?? screens[0]]
-        }
-    }
-
-    /// Auto 才跟随系统；固定值直接返回。用 `NSApp.effectiveAppearance` 判断，
-    /// 而不是 SwiftUI 的 `colorScheme` —— 窗口 appearance 可能是我们手动指定的。
-    private static func resolvedIsDark(for mode: FullScreenAppearance) -> Bool {
-        switch mode {
-        case .dark: return true
-        case .light: return false
-        case .auto:
-            return NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         }
     }
 }
