@@ -104,12 +104,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// 宣传图里是绿色圆底 + 白色三角（跟桌面 widget 的「▶」一致）
+    /// 与 Windows 端托盘统一：菜单栏直接用同一枚应用 logo
     private static func icon() -> NSImage {
-        let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        let image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: "Anchor")?
-            .withSymbolConfiguration(cfg) ?? NSImage()
-        image.isTemplate = true
+        let image = NSImage(named: "BrandLogo") ?? NSImage()
+        image.size = NSSize(width: 18, height: 18)
+        image.isTemplate = false
         return image
     }
 
