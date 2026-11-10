@@ -1,0 +1,85 @@
+name: Build AnchorApple (macOS)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcodebuild -showsdks
+          ls /Applications | grep -i '^Xcode' || true
+
+      - name: Build (Release, unsigned)
+        # The project targets macOS 27.2. GitHub runners often lag behind on Xcode,
+        # so fall back to the runner's SDK when it is older. The app has been
+        # verified to compile against the macOS 26 SDK as well.
+        run: |
+          set -o pipefail
+          SDK_VER=$(xcrun --sdk macosx --show-sdk-version)
+          SDK_MAJOR=${SDK_VER%%.*}
+          TARGET=27.2
+          if [ "$SDK_MAJOR" -lt 27 ]; then
+            echo "runner SDK $SDK_VER is older than 27.2 — lowering deployment target"
+            TARGET="$SDK_VER"
+          fi
+          echo "SDK=$SDK_VER deployment_target=$TARGET"
+          xcodebuild \
+            -project AnchorApple.xcodeproj \
+            -target AnchorApple \
+            -configuration Release \
+            SYMROOT="$PWD/build" \
+            MACOSX_DEPLOYMENT_TARGET="$TARGET" \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee build.log | tail -60
+
+      - name: Package .app
+        run: |
+          APP="$PWD/build/Release/AnchorApple.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::AnchorApple.app was not produced"
+            exit 1
+          fi
+          ditto -c -k --sequesterRsrc --keepParent "$APP" AnchorApple-macOS.zip
+          ls -lh AnchorApple-macOS.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnchorApple-macOS
+          path: AnchorApple-macOS.zip
+          if-no-files-found: error
+          retention-days: 90
+
+  release:
+    name: Attach app to GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download package
+        uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packages/*.zip
+          generate_release_notes: true
