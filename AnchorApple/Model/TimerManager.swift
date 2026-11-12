@@ -60,7 +60,9 @@ final class TimerManager: ObservableObject {
             .store(in: &cancellables)
     }
 
-    var canCreate: Bool { settings.isPro || active.count < DMDesign.freeTimerLimit }
+    /// 免费额度按「当日新建次数」算（服务端按账号统计），不再是同时进行中的数量。
+    /// 未登录一律不允许创建。
+    var canCreate: Bool { Entitlements.shared.canCreate }
     /// 菜单栏只显示真正在倒计时的下一条；暂停项不算「即将到点」。
     var nextTimer: TimerReminder? {
         active.filter { $0.state == .running }.min { $0.fireDate < $1.fireDate }
@@ -154,9 +156,16 @@ final class TimerManager: ObservableObject {
 
     @discardableResult
     func create(title: String, duration: TimeInterval, mode: TimerMode) -> Bool {
+        guard AccountService.shared.isSignedIn else {
+            lastMessage = L("Sign in to create reminders")
+            NotificationCenter.default.post(name: .anchorRequireSignIn, object: nil)
+            return false
+        }
         guard canCreate else {
-            lastMessage = L("Free version supports up to %lld reminders. Upgrade to PRO for unlimited.",
-                            DMDesign.freeTimerLimit)
+            let e = Entitlements.shared
+            lastMessage = L("Daily limit reached (%lld/%lld). Upgrade to PRO for unlimited reminders.",
+                            e.usedToday, e.dailyLimit)
+            NotificationCenter.default.post(name: .anchorRequireUpgrade, object: nil)
             return false
         }
         guard duration > 0 else { return false }
@@ -196,11 +205,14 @@ final class TimerManager: ObservableObject {
     /// 回车 / ↑：提交草稿，胶囊消失、变成白色进度圆环开始倒计时
     func submit(id: UUID, title: String, mode: TimerMode) {
         guard let index = active.firstIndex(where: { $0.id == id }) else { return }
+        // 只有「草稿 → 正式提醒」这一次算当日新建；与服务端口径一致（草稿不同步、不计数）。
+        let newlyCreated = !submitted.contains(id)
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         // 与 create() 保持一致：空标题保持空，展示层回退到模式名
         active[index].title = trimmed
         active[index].mode = mode
         submitted.insert(id)
+        if newlyCreated { Entitlements.shared.consumeLocal() }
         persist()
     }
 

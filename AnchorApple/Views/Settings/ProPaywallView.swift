@@ -12,7 +12,7 @@ struct ProPaywallView: View {
             AppGlyph(size: 56)
             Text("Anchor PRO").font(.title2.bold())
                 .padding(.top, 8)
-            Text("Unlimited reminders, full history and every advanced feature.")
+            Text("Create unlimited reminders every day. PRO is tied to your Anchor account and works on Mac and Windows.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -27,7 +27,7 @@ struct ProPaywallView: View {
             }
             .padding(.top, 16)
 
-            Text("Account login and in-app purchase are coming soon. Plans can be activated on our website for now.")
+            Text("Plans are activated on our website. After upgrading, sign out and back in to refresh your plan.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -46,17 +46,6 @@ struct ProPaywallView: View {
             }
             .padding(.top, 14)
 
-            #if DEBUG
-            // 正式构建不出现：账号 / 支付上线前只用于本地调试
-            Button("Unlock locally (debug)") {
-                settings.isPro = true
-                dismiss()
-            }
-            .buttonStyle(.plain)
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
-            .padding(.top, 10)
-            #endif
         }
         .padding(24)
         .frame(width: 470, height: 520)

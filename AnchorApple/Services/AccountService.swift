@@ -66,6 +66,8 @@ final class AccountService: ObservableObject {
     struct APIError: LocalizedError {
         let status: Int
         let message: String
+        /// 错误响应体：403 QUOTA_EXCEEDED 时会带最新 quota
+        var data: Data?
         var errorDescription: String? { message }
     }
 
@@ -87,7 +89,7 @@ final class AccountService: ObservableObject {
         guard (200..<300).contains(status) else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
             if status == 401 && isSignedIn && path != "/api/auth/login" { clearSession() }
-            throw APIError(status: status, message: msg ?? "HTTP \(status)")
+            throw APIError(status: status, message: msg ?? "HTTP \(status)", data: data)
         }
         return data
     }
@@ -111,6 +113,8 @@ final class AccountService: ObservableObject {
     private struct AuthResponse: Decodable {
         let token: String
         let user: User
+        /// 登录 / 注册响应直接带回套餐与今日额度，登录后无需再请求一次 /me
+        let quota: Entitlements.Quota?
     }
 
     /// 注册前发送邮箱验证码。三端共用 POST /api/auth/email-code。
@@ -164,6 +168,11 @@ final class AccountService: ObservableObject {
             user = r.user
             UserDefaults.standard.set(r.token, forKey: Keys.token)
             UserDefaults.standard.set(try? JSONEncoder().encode(r.user), forKey: Keys.user)
+            if let q = r.quota {
+                Entitlements.shared.apply(q)
+            } else {
+                Task { await Entitlements.shared.refresh() }
+            }
             SyncService.shared.start()
         } catch {
             errorMessage = error.localizedDescription
@@ -182,5 +191,6 @@ final class AccountService: ObservableObject {
         UserDefaults.standard.removeObject(forKey: Keys.token)
         UserDefaults.standard.removeObject(forKey: Keys.user)
         SyncService.shared.stop()
+        Entitlements.shared.clear()
     }
 }

@@ -5,7 +5,9 @@ struct GeneralPane: View {
     @EnvironmentObject var settings: AppSettings
     @ObservedObject private var lang = LanguageManager.shared
     @ObservedObject private var remindersSync = RemindersSyncService.shared
-    @State private var showPro = false
+    @ObservedObject private var entitlements = Entitlements.shared
+    /// 用 AppStorage 而不是 @State：额度用尽时由 AppDelegate 跨窗口拉起付费墙
+    @AppStorage("showProPaywall") private var showPro = false
 
     var body: some View {
         Form {
@@ -56,15 +58,22 @@ struct GeneralPane: View {
 
             Section {
                 LabeledContent {
-                    if !settings.isPro {
+                    if !entitlements.isPro {
                         Button("Get PRO") { showPro = true }
                             .controlSize(.small)
                     }
                 } label: {
                     Text(planText)
                 }
+                if !entitlements.isPro {
+                    LabeledContent("Created today") {
+                        Text(verbatim: "\(entitlements.usedToday) / \(entitlements.dailyLimit)")
+                    }
+                }
             } header: {
                 Text("Plan")
+            } footer: {
+                Text("Free accounts can create 5 reminders per day. PRO removes the daily limit.")
             }
         }
         .sheet(isPresented: $showPro) { ProPaywallView() }
@@ -72,7 +81,7 @@ struct GeneralPane: View {
 
     /// 三元表达式必须显式标成 LocalizedStringKey，否则会被推断成 String 而绕过本地化
     private var planText: LocalizedStringKey {
-        settings.isPro ? "PRO unlocked" : "Free version — up to \(DMDesign.freeTimerLimit) reminders"
+        entitlements.isPro ? "PRO unlocked" : "Free — 5 new reminders per day"
     }
 
     private var languageBinding: Binding<AppLanguage> {

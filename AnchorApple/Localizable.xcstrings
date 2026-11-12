@@ -1,6 +1,176 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Sign in to create reminders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to create reminders"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先登录，才能创建提醒"
+          }
+        }
+      }
+    },
+    "Daily limit reached (%lld/%lld). Upgrade to PRO for unlimited reminders." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daily limit reached (%lld/%lld). Upgrade to PRO for unlimited reminders."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已创建 %lld/%lld 个，升级 PRO 后可无限创建。"
+          }
+        }
+      }
+    },
+    "%lld of %lld creations left today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of %lld creations left today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日还可创建 %lld / %lld 个"
+          }
+        }
+      }
+    },
+    "Free — 5 new reminders per day" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free — 5 new reminders per day"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费版 — 每天可新建 5 个提醒"
+          }
+        }
+      }
+    },
+    "Free accounts can create 5 reminders per day. PRO removes the daily limit." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free accounts can create 5 reminders per day. PRO removes the daily limit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费账号每天可创建 5 个提醒，升级 PRO 后取消每日上限。"
+          }
+        }
+      }
+    },
+    "Created today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已创建"
+          }
+        }
+      }
+    },
+    "An account is required to create reminders. Sign in to sync across Mac and Windows; the free plan allows 5 new reminders per day." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An account is required to create reminders. Sign in to sync across Mac and Windows; the free plan allows 5 new reminders per day."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建提醒需要先登录。登录后在 Mac 与 Windows 间同步；免费版每天可新建 5 个提醒。"
+          }
+        }
+      }
+    },
+    "PRO — unlimited" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PRO — unlimited"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PRO — 不限量"
+          }
+        }
+      }
+    },
+    "Create unlimited reminders every day. PRO is tied to your Anchor account and works on Mac and Windows." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create unlimited reminders every day. PRO is tied to your Anchor account and works on Mac and Windows."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天不限量创建提醒。PRO 与你的 Anchor 账号绑定，Mac 与 Windows 通用。"
+          }
+        }
+      }
+    },
+    "Plans are activated on our website. After upgrading, sign out and back in to refresh your plan." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plans are activated on our website. After upgrading, sign out and back in to refresh your plan."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "套餐在官网开通。升级后请退出并重新登录以刷新套餐。"
+          }
+        }
+      }
+    },
     "" : {},
     "·" : {
       "extractionState" : "manual",

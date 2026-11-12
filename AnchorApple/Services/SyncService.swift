@@ -125,8 +125,10 @@ final class SyncService: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                // token 可能已被吊销：先验证再重连
-                _ = try? await self.account.request("GET", "/api/auth/me")
+                // token 可能已被吊销：先验证再重连；顺带刷新套餐与今日额度
+                if let data = try? await self.account.request("GET", "/api/auth/me") {
+                    Entitlements.shared.applyIfPresent(data)
+                }
                 if self.running { self.connect() }   // 401 时 request 内部已 stop()
             }
         }
@@ -214,11 +216,19 @@ final class SyncService: ObservableObject {
         Task {
             do {
                 if !changed.isEmpty {
-                    _ = try await account.request("POST", "/api/timers", body: BulkBody(timers: changed))
+                    // 服务端在响应里回传当天剩余额度，作为 quota 的唯一校准来源
+                    let data = try await account.request("POST", "/api/timers", body: BulkBody(timers: changed))
+                    Entitlements.shared.applyIfPresent(data)
                 }
                 for w in removed { _ = try await account.request("DELETE", "/api/timers/\(w.id)") }
                 lastSyncAt = Date()
             } catch {
+                // 403 QUOTA_EXCEEDED：多设备竞态导致超额，按服务端的 quota 纠正并提示升级
+                if let e = error as? AccountService.APIError, e.status == 403, let data = e.data {
+                    Entitlements.shared.applyIfPresent(data)
+                    TimerManager.shared.lastMessage = e.message
+                    NotificationCenter.default.post(name: .anchorRequireUpgrade, object: nil)
+                }
                 // 失败：撤销「已发送」标记，下次变更 / 重连时重试
                 for w in changed { lastSent[w.id] = nil }
                 for w in removed { lastSent[w.id] = w }

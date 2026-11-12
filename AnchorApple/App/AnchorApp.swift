@@ -47,12 +47,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.settings.alwaysOnDesktop.toggle()
         }
         menuBar.onQuit = { NSApp.terminate(nil) }
-        menuBar.quotaText = { [weak self] in
-            guard let self else { return "" }
-            return self.settings.isPro
+        menuBar.quotaText = {
+            let e = Entitlements.shared
+            return e.isPro
                 ? L("PRO — unlimited reminders")
-                : L("You have %lld reminders left",
-                     max(0, DMDesign.freeTimerLimit - self.timers.active.count))
+                : L("%lld of %lld creations left today", max(0, e.remaining ?? 0), e.dailyLimit)
         }
         // 点菜单栏图标 = 等价于点桌面 widget 的「+ / ×」按钮：
         // 没有草稿 → 新建一条并展开输入框；已有草稿 → 取消它（与 widget 的按钮语义一致）。
@@ -84,9 +83,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timers.start()
         // 订阅「与 Apple 提醒事项同步」开关；初始值若为已开，会做一次静默对账
         RemindersSyncService.shared.start()
+        // 套餐 / 每日创建额度：先装本地缓存，再向服务端核对
+        Entitlements.shared.bootstrap()
         // 已登录则连上后端：拉取合并 + WebSocket 实时同步
         SyncService.shared.start()
         warmUp()
+
+        // 创建被拦截时把设置窗口带到对应页面（TimerManager 不直接依赖 UI）
+        NotificationCenter.default.addObserver(
+            forName: .anchorRequireSignIn, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in self.openSettings(.account) }
+        }
+        NotificationCenter.default.addObserver(
+            forName: .anchorRequireUpgrade, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                UserDefaults.standard.set(true, forKey: "showProPaywall")
+                self.openSettings(.general)
+            }
+        }
+
+        // 启动即要求登录：未登录直接把设置窗口停在账号页（已登录则保持原行为）
+        if !AccountService.shared.isSignedIn {
+            openSettings(.account)
+        }
         // 调试开关：便于在设计校验时直接打开设置窗口截图
         // （`open -n App.app --args --show-settings`，也支持 ANCHOR_SHOW_SETTINGS=1 环境变量）
         let wantsSettings = ProcessInfo.processInfo.environment["ANCHOR_SHOW_SETTINGS"] == "1"
@@ -183,9 +204,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem(menu, L("History"), #selector(openHistoryAction), "")
 
         // 剩余额度是说明性文字，不可点（对标 "You have 0 reminders left"）
-        let quota = settings.isPro
+        let e = Entitlements.shared
+        let quota = e.isPro
             ? L("PRO — unlimited reminders")
-            : L("You have %lld reminders left", max(0, DMDesign.freeTimerLimit - timers.active.count))
+            : L("%lld of %lld creations left today", max(0, e.remaining ?? 0), e.dailyLimit)
         let quotaItem = NSMenuItem(title: quota, action: nil, keyEquivalent: "")
         quotaItem.isEnabled = false
         menu.addItem(quotaItem)
@@ -348,7 +370,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 不能走 `makeGlassWindow`：系统设置的侧栏是实底材质、右侧是白底灰卡片，
     /// 整窗玻璃会透出背后的窗口文字；而且工具栏要靠 hostingController 才能桥接成
     /// 真正的 NSToolbar（前进/后退胶囊 + 标题）。
-    private func openSettings() {
+    private func openSettings(_ tab: SettingsTab? = nil) {
+        // SettingsRootView 的选中页存在 AppStorage("settingsTab")，写入即切页
+        if let tab { UserDefaults.standard.set(tab.rawValue, forKey: "settingsTab") }
         if settingsWindow == nil {
             let size = DMDesign.settingsSize
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),

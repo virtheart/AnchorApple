@@ -5,6 +5,7 @@ import AppKit
 struct AccountPane: View {
     @ObservedObject private var account = AccountService.shared
     @ObservedObject private var sync = SyncService.shared
+    @ObservedObject private var entitlements = Entitlements.shared
     @State private var username = ""
     @State private var password = ""
     @State private var email = ""
@@ -50,12 +51,14 @@ struct AccountPane: View {
                 Text(verbatim: message).foregroundStyle(.red).font(.callout)
             }
             HStack {
+                // 明确的注册入口：点它切到「邮箱验证码注册」表单
                 Button(registering ? "I already have an account" : "Create an account") {
                     registering.toggle()
                     account.errorMessage = nil
                     account.infoMessage = nil
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 Spacer()
                 if account.busy { ProgressView().controlSize(.small) }
                 Button(registering ? "Sign Up" : "Sign In", action: submit)
@@ -67,7 +70,7 @@ struct AccountPane: View {
         } footer: {
             Text(registering
                  ? "A verification code will be sent to your email. New accounts require email verification. Login stays valid for 7 days of inactivity."
-                 : "Sign in to sync reminders, tasks and history across your Mac and Windows devices. Login stays valid for 7 days of inactivity.")
+                 : "An account is required to create reminders. Sign in to sync across Mac and Windows; the free plan allows 5 new reminders per day.")
         }
     }
 
@@ -88,6 +91,13 @@ struct AccountPane: View {
                     Circle().fill(statusColor).frame(width: 8, height: 8)
                     Text(statusText)
                     Button("Sync Now") { sync.syncNow() }.controlSize(.small)
+                }
+            }
+            LabeledContent("Plan") {
+                if entitlements.isPro {
+                    Text("PRO — unlimited")
+                } else {
+                    Text(verbatim: "Free — \(entitlements.usedToday) / \(entitlements.dailyLimit) today")
                 }
             }
             Button("Open Web Console") {
