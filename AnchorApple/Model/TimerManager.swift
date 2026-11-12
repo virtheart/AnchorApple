@@ -272,6 +272,65 @@ final class TimerManager: ObservableObject {
         }
     }
 
+    // MARK: - 账号同步（见 SyncService）
+
+    /// 需要上传的计时器：已提交的进行中项 + 全部历史。未提交的胶囊草稿不同步。
+    func syncableWire() -> [SyncService.Wire] {
+        (active.filter { submitted.contains($0.id) } + history).map(Self.wire(from:))
+    }
+
+    private static func ms(_ d: Date) -> Int64 { Int64((d.timeIntervalSince1970 * 1000).rounded()) }
+
+    static func wire(from t: TimerReminder) -> SyncService.Wire {
+        SyncService.Wire(id: t.id.uuidString.lowercased(), title: t.title, duration: t.duration,
+                         createdAt: ms(t.createdAt), fireDate: ms(t.fireDate),
+                         mode: t.mode.rawValue, state: t.state.rawValue,
+                         pausedRemaining: t.pausedRemaining, completedAt: t.completedAt.map(ms))
+    }
+
+    /// 应用来自其他设备的变更（不会回传：SyncService 已先记下该版本）。
+    /// - silentIfExpired: 首次全量合并时，已过期的进行中项直接记为完成，不补发通知。
+    func applyRemote(_ w: SyncService.Wire, silentIfExpired: Bool = false) {
+        guard let id = UUID(uuidString: w.id) else { return }
+        var t = TimerReminder(id: id, title: w.title, duration: w.duration,
+                              createdAt: Date(timeIntervalSince1970: Double(w.createdAt) / 1000),
+                              mode: TimerMode(rawValue: w.mode) ?? .reminder,
+                              state: TimerState(rawValue: w.state) ?? .running)
+        t.fireDate = Date(timeIntervalSince1970: Double(w.fireDate) / 1000)
+        t.pausedRemaining = w.pausedRemaining
+        t.completedAt = w.completedAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+        if t.state == .running, t.fireDate <= Date(), silentIfExpired {
+            t.state = .completed
+            t.completedAt = t.fireDate
+        }
+        active.removeAll { $0.id == id }
+        history.removeAll { $0.id == id }
+        if t.state == .completed {
+            submitted.remove(id)
+            history.append(t)
+            history.sort { ($0.completedAt ?? $0.fireDate) > ($1.completedAt ?? $1.fireDate) }
+            NotificationService.shared.cancel(id: id)
+        } else {
+            active.append(t)
+            submitted.insert(id)
+            NotificationService.shared.cancel(id: id)
+            if t.state == .running {
+                NotificationService.shared.schedule(timer: t, sound: settings.playNotificationSound)
+            }
+        }
+        persist()
+    }
+
+    func applyRemoteDelete(id: UUID) {
+        let had = active.contains { $0.id == id } || history.contains { $0.id == id }
+        guard had else { return }
+        active.removeAll { $0.id == id }
+        history.removeAll { $0.id == id }
+        submitted.remove(id)
+        NotificationService.shared.cancel(id: id)
+        persist()
+    }
+
     private func persist() {
         syncFocusLoop()
         // 历史只保留最近 500 条，避免 timers.json 无限增长
@@ -284,6 +343,8 @@ final class TimerManager: ObservableObject {
         // 所有变更路径都走 persist()，在这里兜底一次同步最省心；
         // 服务内部有去抖 + 开关判断，关闭时是零成本的早退。
         RemindersSyncService.shared.schedule(snapshot())
+        // 账号同步：去抖 + 差异推送；未登录时是零成本的早退
+        SyncService.shared.localChanged()
     }
 
     private func load() {

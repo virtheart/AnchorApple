@@ -84,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timers.start()
         // 订阅「与 Apple 提醒事项同步」开关；初始值若为已开，会做一次静默对账
         RemindersSyncService.shared.start()
+        // 已登录则连上后端：拉取合并 + WebSocket 实时同步
+        SyncService.shared.start()
         warmUp()
         // 调试开关：便于在设计校验时直接打开设置窗口截图
         // （`open -n App.app --args --show-settings`，也支持 ANCHOR_SHOW_SETTINGS=1 环境变量）

@@ -1,0 +1,186 @@
+import Foundation
+import SwiftUI
+import Combine
+
+/// 账号（账号密码登录 + 注册邮箱验证码）。登录态 = 后端签发的会话 token，保存在 UserDefaults。
+/// 会话有效期由服务端统一按「最后一次活动起 7 天」滑动续期，Mac / Windows / Web 三端一致，客户端无需刷新 token。
+@MainActor
+final class AccountService: ObservableObject {
+    static let shared = AccountService()
+
+    struct User: Codable, Equatable {
+        var id: Int
+        var username: String
+        var nickname: String
+        var email: String?
+        var role: String
+    }
+
+    @Published private(set) var user: User?
+    @Published var busy = false
+    @Published var sendingCode = false
+    @Published var errorMessage: String?
+    @Published var infoMessage: String?
+
+    private enum Keys {
+        static let token = "account.token"
+        static let user = "account.user"
+        static let clientId = "account.clientId"
+    }
+
+    /// 本机唯一标识：服务端广播时据此不回显给发起端。
+    let clientId: String
+    private(set) var token: String?
+
+    var isSignedIn: Bool { user != nil && token != nil }
+
+    private init() {
+        let d = UserDefaults.standard
+        if let id = d.string(forKey: Keys.clientId) {
+            clientId = id
+        } else {
+            clientId = "mac-" + UUID().uuidString.lowercased()
+            d.set(clientId, forKey: Keys.clientId)
+        }
+        token = d.string(forKey: Keys.token)
+        if let data = d.data(forKey: Keys.user), let u = try? JSONDecoder().decode(User.self, from: data) {
+            user = u
+        }
+    }
+
+    /// 服务器地址固定：开发环境（Debug）用局域网开发机，生产环境（Release）用正式域名。
+    #if DEBUG
+    let serverURL = "http://192.168.31.44:3000"
+    #else
+    let serverURL = "https://anchor.virtheart.com"
+    #endif
+
+    var baseURL: URL? {
+        var s = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        while s.hasSuffix("/") { s.removeLast() }
+        return URL(string: s)
+    }
+
+    // MARK: - HTTP
+
+    struct APIError: LocalizedError {
+        let status: Int
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    /// 带鉴权的 JSON 请求；非 2xx 抛 APIError。
+    func request(_ method: String, _ path: String, body: Encodable? = nil) async throws -> Data {
+        guard let base = baseURL, let url = URL(string: path, relativeTo: base) else {
+            throw APIError(status: 0, message: "Invalid server address")
+        }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.httpMethod = method
+        req.setValue(clientId, forHTTPHeaderField: "X-Client-Id")
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONEncoder().encode(AnyEncodable(body))
+        }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            if status == 401 && isSignedIn && path != "/api/auth/login" { clearSession() }
+            throw APIError(status: status, message: msg ?? "HTTP \(status)")
+        }
+        return data
+    }
+
+    private struct AnyEncodable: Encodable {
+        let value: Encodable
+        init(_ v: Encodable) { value = v }
+        func encode(to encoder: Encoder) throws { try value.encode(to: encoder) }
+    }
+
+    // MARK: - 登录 / 注册 / 退出
+
+    private struct AuthBody: Encodable {
+        let username: String
+        let password: String
+        let platform = "mac"
+        let deviceName: String
+        let email: String?
+        let code: String?
+    }
+    private struct AuthResponse: Decodable {
+        let token: String
+        let user: User
+    }
+
+    /// 注册前发送邮箱验证码。三端共用 POST /api/auth/email-code。
+    func sendEmailCode(email: String) async {
+        errorMessage = nil
+        infoMessage = nil
+        let addr = email.trimmingCharacters(in: .whitespaces).lowercased()
+        guard addr.contains("@"), addr.contains("."), !addr.hasSuffix(".") else {
+            errorMessage = "Please enter a valid email address"
+            return
+        }
+        sendingCode = true
+        defer { sendingCode = false }
+        struct Body: Encodable { let email: String }
+        struct CodeResponse: Decodable { let expiresIn: Int? }
+        do {
+            let data = try await request("POST", "/api/auth/email-code", body: Body(email: addr))
+            let r = try? JSONDecoder().decode(CodeResponse.self, from: data)
+            let minutes = (r?.expiresIn ?? 600) / 60
+            infoMessage = "A 6-digit code was sent to \(addr). Valid for \(minutes) minutes."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func signIn(username: String, password: String, register: Bool, email: String? = nil, code: String? = nil) async {
+        errorMessage = nil
+        infoMessage = nil
+        let name = username.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !password.isEmpty else { errorMessage = L("Please enter username and password"); return }
+        if register {
+            guard password.count >= 8 else { errorMessage = L("Password must be at least 8 characters"); return }
+            let addr = (email ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+            guard addr.contains("@"), addr.contains(".") else { errorMessage = "Please enter a valid email address"; return }
+            let c = (code ?? "").trimmingCharacters(in: .whitespaces)
+            guard c.count == 6, c.allSatisfy({ $0.isNumber }) else { errorMessage = "Please enter the 6-digit email code"; return }
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            let body = AuthBody(
+                username: name,
+                password: password,
+                deviceName: Host.current().localizedName ?? "Mac",
+                email: register ? email?.trimmingCharacters(in: .whitespaces).lowercased() : nil,
+                code: register ? code?.trimmingCharacters(in: .whitespaces) : nil
+            )
+            let data = try await request("POST", register ? "/api/auth/register" : "/api/auth/login", body: body)
+            let r = try JSONDecoder().decode(AuthResponse.self, from: data)
+            token = r.token
+            user = r.user
+            UserDefaults.standard.set(r.token, forKey: Keys.token)
+            UserDefaults.standard.set(try? JSONEncoder().encode(r.user), forKey: Keys.user)
+            SyncService.shared.start()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func signOut() async {
+        _ = try? await request("POST", "/api/auth/logout")
+        clearSession()
+    }
+
+    /// 本地清掉登录态并停止同步（本地数据保留）。
+    func clearSession() {
+        token = nil
+        user = nil
+        UserDefaults.standard.removeObject(forKey: Keys.token)
+        UserDefaults.standard.removeObject(forKey: Keys.user)
+        SyncService.shared.stop()
+    }
+}

@@ -49,6 +49,7 @@ struct SettingsRootView: View {
     @ViewBuilder
     private var pane: some View {
         switch selection {
+        case .account: AccountPane()
         case .general: GeneralPane()
         case .widget: WidgetPane()
         case .notifications: NotificationsPane()

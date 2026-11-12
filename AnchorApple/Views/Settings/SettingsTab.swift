@@ -5,6 +5,7 @@ import SwiftUI
 /// 分组照 macOS 27 系统设置：组与组之间由 `List` 的 `Section` 自动留空隙，
 /// 不再自己算 padding。
 enum SettingsTab: String, CaseIterable, Identifiable {
+    case account = "Account"
     case general = "General"
     case widget = "Widget"
     case notifications = "Notifications"
@@ -17,6 +18,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     /// 文案按 LocalizedStringKey 返回（rawValue 是 String，直接 Text(rawValue) 会绕过本地化）
     var title: LocalizedStringKey {
         switch self {
+        case .account: return "Account"
         case .general: return "General"
         case .widget: return "Widget"
         case .notifications: return "Notifications"
@@ -28,6 +30,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .account: return "person.crop.circle.fill"
         case .general: return "gearshape.fill"
         case .widget: return "square.grid.2x2.fill"
         case .notifications: return "bell.badge.fill"
@@ -40,6 +43,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     /// 左侧栏图标底色（参考系统设置的彩色圆角方块）
     var color: Color {
         switch self {
+        case .account: return .blue
         case .general: return .gray
         case .widget: return .blue
         case .notifications: return .red
@@ -51,7 +55,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     /// 侧栏分组：基本 / 提醒体验 / 其他。搜索后空组会被过滤掉，不留空隙。
     static let groups: [[SettingsTab]] = [
-        [.general],
+        [.account, .general],
         [.widget, .notifications, .focus],
         [.shortcuts, .about],
     ]
