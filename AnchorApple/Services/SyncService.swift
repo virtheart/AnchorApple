@@ -211,6 +211,9 @@ final class SyncService: ObservableObject {
         // 历史被 500 条上限裁掉的不算删除，只有未完成的消失才是用户删除
         let removed = lastSent.values.filter { current[$0.id] == nil && $0.state != "completed" }
         guard !changed.isEmpty || !removed.isEmpty else { return }
+        // 本批次里「服务端还没见过」的 id：若被 403 拒绝，这些新建要从本地撤掉，
+        // 否则改客户端绕过本地拦截、或断网攒一批再联网，都能把超额数据留在本地白用。
+        let newIds = Set(changed.filter { lastSent[$0.id] == nil }.map(\.id))
         for w in changed { lastSent[w.id] = w }
         for w in removed { lastSent[w.id] = nil }
         Task {
@@ -227,6 +230,12 @@ final class SyncService: ObservableObject {
                 if let e = error as? AccountService.APIError, e.status == 403, let data = e.data {
                     Entitlements.shared.applyIfPresent(data)
                     TimerManager.shared.lastMessage = e.message
+                    // 服务端为准：被拒绝的本批新建项不能留在本地
+                    for id in newIds {
+                        if let uuid = UUID(uuidString: id) {
+                            TimerManager.shared.applyRemoteDelete(id: uuid)
+                        }
+                    }
                     NotificationCenter.default.post(name: .anchorRequireUpgrade, object: nil)
                 }
                 // 失败：撤销「已发送」标记，下次变更 / 重连时重试
