@@ -13,6 +13,7 @@ final class AccountService: ObservableObject {
         var username: String
         var nickname: String
         var email: String?
+        var phone: String?
         var role: String
     }
 
@@ -113,8 +114,8 @@ final class AccountService: ObservableObject {
     private struct AuthResponse: Decodable {
         let token: String
         let user: User
-        /// 登录 / 注册响应直接带回套餐与今日额度，登录后无需再请求一次 /me
-        let quota: Entitlements.Quota?
+        /// 登录 / 注册响应直接带回会员权益，登录后无需再请求一次 /me
+        let entitlements: Entitlements.Payload?
     }
 
     /// 注册前发送邮箱验证码。三端共用 POST /api/auth/email-code。
@@ -168,12 +169,29 @@ final class AccountService: ObservableObject {
             user = r.user
             UserDefaults.standard.set(r.token, forKey: Keys.token)
             UserDefaults.standard.set(try? JSONEncoder().encode(r.user), forKey: Keys.user)
-            if let q = r.quota {
-                Entitlements.shared.apply(q)
+            if let e = r.entitlements {
+                Entitlements.shared.apply(e)
             } else {
                 Task { await Entitlements.shared.refresh() }
             }
             SyncService.shared.start()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// 绑定 / 修改 / 清空手机号（只做唯一约束，不做短信验证）。
+    func updatePhone(_ phone: String) async {
+        errorMessage = nil
+        infoMessage = nil
+        struct Body: Encodable { let phone: String }
+        struct Response: Decodable { let user: User }
+        do {
+            let data = try await request("PATCH", "/api/auth/me", body: Body(phone: phone))
+            let r = try JSONDecoder().decode(Response.self, from: data)
+            user = r.user
+            UserDefaults.standard.set(try? JSONEncoder().encode(r.user), forKey: Keys.user)
+            infoMessage = phone.isEmpty ? L("Phone number removed") : L("Phone number saved")
         } catch {
             errorMessage = error.localizedDescription
         }

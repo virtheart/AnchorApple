@@ -51,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let e = Entitlements.shared
             return e.isPro
                 ? L("PRO — unlimited reminders")
-                : L("%lld of %lld creations left today", max(0, e.remaining ?? 0), e.dailyLimit)
+                : L("Free — %lld of %lld active", TimerManager.shared.activeCount, e.activeLimit ?? e.freeActiveLimit)
         }
         // 点菜单栏图标 = 等价于点桌面 widget 的「+ / ×」按钮：
         // 没有草稿 → 新建一条并展开输入框；已有草稿 → 取消它（与 widget 的按钮语义一致）。
@@ -207,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let e = Entitlements.shared
         let quota = e.isPro
             ? L("PRO — unlimited reminders")
-            : L("%lld of %lld creations left today", max(0, e.remaining ?? 0), e.dailyLimit)
+            : L("Free — %lld of %lld active", timers.activeCount, e.activeLimit ?? e.freeActiveLimit)
         let quotaItem = NSMenuItem(title: quota, action: nil, keyEquivalent: "")
         quotaItem.isEnabled = false
         menu.addItem(quotaItem)

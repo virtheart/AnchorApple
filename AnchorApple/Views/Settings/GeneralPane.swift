@@ -63,25 +63,22 @@ struct GeneralPane: View {
                             .controlSize(.small)
                     }
                 } label: {
-                    Text(planText)
+                    Text(verbatim: entitlements.isPro
+                         ? L("PRO unlocked")
+                         : L("Free — %lld active reminders", entitlements.freeActiveLimit))
                 }
                 if !entitlements.isPro {
-                    LabeledContent("Created today") {
-                        Text(verbatim: "\(entitlements.usedToday) / \(entitlements.dailyLimit)")
+                    LabeledContent("Active reminders") {
+                        Text(verbatim: "\(TimerManager.shared.activeCount) / \(entitlements.activeLimit.map(String.init) ?? "∞")")
                     }
                 }
             } header: {
                 Text("Plan")
             } footer: {
-                Text("Free accounts can create 5 reminders per day. PRO removes the daily limit.")
+                Text("Free accounts can keep a limited number of active reminders. PRO removes the limit.")
             }
         }
         .sheet(isPresented: $showPro) { ProPaywallView() }
-    }
-
-    /// 三元表达式必须显式标成 LocalizedStringKey，否则会被推断成 String 而绕过本地化
-    private var planText: LocalizedStringKey {
-        entitlements.isPro ? "PRO unlocked" : "Free — 5 new reminders per day"
     }
 
     private var languageBinding: Binding<AppLanguage> {

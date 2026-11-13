@@ -60,9 +60,13 @@ final class TimerManager: ObservableObject {
             .store(in: &cancellables)
     }
 
-    /// 免费额度按「当日新建次数」算（服务端按账号统计），不再是同时进行中的数量。
-    /// 未登录一律不允许创建。
-    var canCreate: Bool { Entitlements.shared.canCreate }
+    /// 与服务端口径一致的本地活跃数：已提交、未完成（running / paused）。草稿不计。
+    var activeCount: Int {
+        active.filter { submitted.contains($0.id) && $0.state != .completed }.count
+    }
+
+    /// 免费版按「同时活跃数量」限制（后台可配，默认 3）；未登录一律不允许创建。
+    var canCreate: Bool { Entitlements.shared.canCreate(localActive: activeCount) }
     /// 菜单栏只显示真正在倒计时的下一条；暂停项不算「即将到点」。
     var nextTimer: TimerReminder? {
         active.filter { $0.state == .running }.min { $0.fireDate < $1.fireDate }
@@ -163,8 +167,8 @@ final class TimerManager: ObservableObject {
         }
         guard canCreate else {
             let e = Entitlements.shared
-            lastMessage = L("Daily limit reached (%lld/%lld). Upgrade to PRO for unlimited reminders.",
-                            e.usedToday, e.dailyLimit)
+            lastMessage = L("Free plan supports up to %lld active reminders. Upgrade to PRO for unlimited.",
+                            e.activeLimit ?? e.freeActiveLimit)
             NotificationCenter.default.post(name: .anchorRequireUpgrade, object: nil)
             return false
         }
@@ -205,14 +209,12 @@ final class TimerManager: ObservableObject {
     /// 回车 / ↑：提交草稿，胶囊消失、变成白色进度圆环开始倒计时
     func submit(id: UUID, title: String, mode: TimerMode) {
         guard let index = active.firstIndex(where: { $0.id == id }) else { return }
-        // 只有「草稿 → 正式提醒」这一次算当日新建；与服务端口径一致（草稿不同步、不计数）。
-        let newlyCreated = !submitted.contains(id)
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         // 与 create() 保持一致：空标题保持空，展示层回退到模式名
         active[index].title = trimmed
         active[index].mode = mode
+        // 活跃数按「已提交 + 未完成」统计，提交后自然 +1，不需要额外记账
         submitted.insert(id)
-        if newlyCreated { Entitlements.shared.consumeLocal() }
         persist()
     }
 

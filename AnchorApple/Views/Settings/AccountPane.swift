@@ -11,6 +11,7 @@ struct AccountPane: View {
     @State private var email = ""
     @State private var code = ""
     @State private var registering = false
+    @State private var phone = ""
 
     var body: some View {
         Form {
@@ -20,6 +21,7 @@ struct AccountPane: View {
                 signInForm
             }
         }
+        .onAppear { phone = account.user?.phone ?? "" }
     }
 
     @ViewBuilder
@@ -94,10 +96,18 @@ struct AccountPane: View {
                 }
             }
             LabeledContent("Plan") {
-                if entitlements.isPro {
-                    Text("PRO — unlimited")
-                } else {
-                    Text(verbatim: "Free — \(entitlements.usedToday) / \(entitlements.dailyLimit) today")
+                Text(verbatim: entitlements.isPro
+                     ? L("PRO — unlimited")
+                     : L("Free — %lld active reminders", entitlements.freeActiveLimit))
+            }
+            LabeledContent("Phone") {
+                HStack(spacing: 8) {
+                    TextField("Optional", text: $phone)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 150)
+                    Button("Save") { Task { await account.updatePhone(phone) } }
+                        .controlSize(.small)
+                        .disabled(phone == (account.user?.phone ?? ""))
                 }
             }
             Button("Open Web Console") {

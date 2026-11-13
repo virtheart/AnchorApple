@@ -6,11 +6,13 @@ import SwiftUI
 struct HistoryWindowView: View {
     @EnvironmentObject var timers: TimerManager
     @EnvironmentObject var settings: AppSettings
+    @ObservedObject private var entitlements = Entitlements.shared
 
     @State private var filter: Filter = .all
     @State private var query = ""
     @State private var hoveredID: UUID?
     @State private var showClearConfirm = false
+    @State private var showPro = false
 
     enum Filter: String, CaseIterable, Identifiable {
         case all
@@ -48,7 +50,9 @@ struct HistoryWindowView: View {
             searchField
             Divider().opacity(0.45)
 
-            if items.isEmpty {
+            if !entitlements.historyUnlocked {
+                upgradeGate
+            } else if items.isEmpty {
                 emptyState
             } else {
                 list
@@ -56,6 +60,7 @@ struct HistoryWindowView: View {
         }
         .frame(minWidth: 480, minHeight: 380)
         .background(Color.clear)
+        .sheet(isPresented: $showPro) { ProPaywallView().environmentObject(settings) }
         .confirmationDialog("Clear all history?",
                             isPresented: $showClearConfirm,
                             titleVisibility: .visible) {
@@ -64,6 +69,27 @@ struct HistoryWindowView: View {
         } message: {
             Text("This cannot be undone.")
         }
+    }
+
+    // MARK: 会员闸门（历史记录是 PRO 功能）
+
+    private var upgradeGate: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.system(size: 34))
+                .foregroundStyle(.secondary)
+            Text("History is a PRO feature")
+                .font(.headline)
+            Text("Upgrade to keep every completed reminder and task, and sync it across Mac and Windows.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
+            Button("Upgrade to PRO") { showPro = true }
+                .buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(24)
     }
 
     // MARK: 顶部
