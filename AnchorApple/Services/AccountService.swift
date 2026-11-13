@@ -27,13 +27,18 @@ final class AccountService: ObservableObject {
         static let token = "account.token"
         static let user = "account.user"
         static let clientId = "account.clientId"
+        static let server = "account.server"
     }
 
     /// 本机唯一标识：服务端广播时据此不回显给发起端。
     let clientId: String
     private(set) var token: String?
+    /// 签发 token 的后端。Debug（局域网开发机）与 Release（正式域名）共用同一份
+    /// UserDefaults，登录态必须按后端隔离：否则在另一个后端上跑一次拿到 401，
+    /// 就会把原后端的 token 当成过期清掉，切回来又要重新登录。
+    private var sessionServer: String?
 
-    var isSignedIn: Bool { user != nil && token != nil }
+    var isSignedIn: Bool { user != nil && token != nil && sessionServer == serverURL }
 
     private init() {
         let d = UserDefaults.standard
@@ -46,6 +51,15 @@ final class AccountService: ObservableObject {
         token = d.string(forKey: Keys.token)
         if let data = d.data(forKey: Keys.user), let u = try? JSONDecoder().decode(User.self, from: data) {
             user = u
+        }
+        // 老版本没记录签发后端：有 token 就视为当前后端签发的，并写回。
+        // 只放内存的话，下次启动又回到「未记录」，Debug（局域网）构建会把正式 token
+        // 发给开发机拿到 401，再把它当成过期清掉。
+        if let s = d.string(forKey: Keys.server) {
+            sessionServer = s
+        } else if token != nil {
+            sessionServer = serverURL
+            d.set(serverURL, forKey: Keys.server)
         }
     }
 
@@ -167,8 +181,10 @@ final class AccountService: ObservableObject {
             let r = try JSONDecoder().decode(AuthResponse.self, from: data)
             token = r.token
             user = r.user
+            sessionServer = serverURL
             UserDefaults.standard.set(r.token, forKey: Keys.token)
             UserDefaults.standard.set(try? JSONEncoder().encode(r.user), forKey: Keys.user)
+            UserDefaults.standard.set(serverURL, forKey: Keys.server)
             if let e = r.entitlements {
                 Entitlements.shared.apply(e)
             } else {
@@ -206,8 +222,10 @@ final class AccountService: ObservableObject {
     func clearSession() {
         token = nil
         user = nil
+        sessionServer = nil
         UserDefaults.standard.removeObject(forKey: Keys.token)
         UserDefaults.standard.removeObject(forKey: Keys.user)
+        UserDefaults.standard.removeObject(forKey: Keys.server)
         SyncService.shared.stop()
         Entitlements.shared.clear()
     }
