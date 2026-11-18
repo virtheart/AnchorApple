@@ -210,10 +210,18 @@ final class WidgetWindowController {
             var origin = NSPoint(x: start.origin.x + dx, y: start.origin.y + dy)
             if let screen = panel.screen ?? NSScreen.main {
                 let visible = screen.visibleFrame
+                // 上下照旧贴边限制：顶部留 dragTopGap，底部不越过可视区
                 let maxWindowTop = visible.maxY - DMDesign.dragTopGap + buttonInset
                 origin.y = min(origin.y, maxWindowTop - panel.frame.height)
                 origin.y = max(origin.y, visible.minY)
-                origin.x = min(max(origin.x, visible.minX), visible.maxX - panel.frame.width)
+                // 左右不再按「窗口边界」裁：面板是 800pt 宽的透明容器，
+                // 窗口整块留在屏内会让小widget 在离边缘近 400pt 的地方就停住。
+                // 现在只保证「widget 中心不出屏」——左右可以一路拖到贴边，
+                // 又不至于整条拖丢到屏幕外找不回来。
+                let half = panel.frame.width / 2
+                let centerX = origin.x + half
+                if centerX < visible.minX { origin.x = visible.minX - half }
+                if centerX > visible.maxX { origin.x = visible.maxX - half }
             }
             panel.setFrameOrigin(origin)
 

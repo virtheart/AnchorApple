@@ -213,6 +213,14 @@ final class AccountService: ObservableObject {
         }
     }
 
+    /// 服务端通过 WebSocket 推来的账号快照（角色、昵称、手机号等）。
+    /// 只接受同一个账号的同一次登录，避免退出后迟到的推送把旧账号写回来。
+    func applyRemote(_ u: User) {
+        guard let current = user, current.id == u.id, current != u else { return }
+        user = u
+        UserDefaults.standard.set(try? JSONEncoder().encode(u), forKey: Keys.user)
+    }
+
     func signOut() async {
         _ = try? await request("POST", "/api/auth/logout")
         clearSession()

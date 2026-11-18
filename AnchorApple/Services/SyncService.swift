@@ -155,6 +155,18 @@ final class SyncService: ObservableObject {
             }
         case "announcement":
             if let m = obj["message"] as? String { TimerManager.shared.lastMessage = L("Announcement: %@", m) }
+        case "account":
+            // 会员开通 / 退款 / 换绑手机号：服务端主动推过来，就地刷新，不用退出重登
+            if let raw = obj["entitlements"],
+               let d = try? JSONSerialization.data(withJSONObject: raw),
+               let p = try? JSONDecoder().decode(Entitlements.Payload.self, from: d) {
+                Entitlements.shared.apply(p)
+            }
+            if let raw = obj["user"],
+               let d = try? JSONSerialization.data(withJSONObject: raw),
+               let u = try? JSONDecoder().decode(AccountService.User.self, from: d) {
+                AccountService.shared.applyRemote(u)
+            }
         default: break
         }
     }

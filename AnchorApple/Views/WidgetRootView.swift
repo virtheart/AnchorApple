@@ -44,7 +44,8 @@ struct WidgetRootView: View {
     // 开关打开且有已提交计时时，右侧胶囊从头到尾都在：点「+」和点「×」只是
     // 「只读内容 ⇄ 草稿内容」的形态切换，不是「移除 A、空窗、再插入 B」。
     // 数据源刻意取 rings.first（已按 fireDate 升序、只含已提交项）——
-    // timers.nextTimer 会把未提交的草稿也算进来，取消瞬间会先闪「1 分钟」再跳走。
+    // nextTimer 虽然也已经排除草稿，但它按创建顺序的最小 fireDate 取，
+    // 取消瞬间仍可能和排好序的圆环不一致，这里统一跟圆环对齐。
     private var readonlyTimer: TimerReminder? {
         settings.displayFullText ? rings.first : nil
     }

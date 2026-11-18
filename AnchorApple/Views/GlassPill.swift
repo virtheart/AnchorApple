@@ -52,9 +52,13 @@ struct GlassPill: View {
     }
     /// 逐帧 OCR 确认：胶囊里的「· 23:57」「· 00:03」是到期时刻
     private var fireTime: Date {
-        stretchMinutes != nil
-            ? Date().addingTimeInterval(Double(displayMinutes) * 60)
-            : timer.fireDate
+        if stretchMinutes != nil { return Date().addingTimeInterval(Double(displayMinutes) * 60) }
+        // 草稿还没开始计时（fireDate 是建出来那一刻算的，放着不动早就过去了），
+        // 预览要按「现在 + 时长」给，否则会显示一个已经过去的时刻。
+        if !timers.submitted.contains(timer.id) {
+            return Date().addingTimeInterval(Double(displayMinutes) * 60)
+        }
+        return timer.fireDate
     }
     /// 输入框占位文案也要国际化：用 L() 取成品字符串（这里填的是 String，
     /// 走 SwiftUI 的 StringProtocol 构造器，不会自动查 LocalizedStringKey）。

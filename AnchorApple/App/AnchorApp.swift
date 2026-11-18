@@ -166,7 +166,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let mode: TimerMode = settings.defaultCreationType == 1 ? .task : .reminder
         _ = timers.create(title: "",
                           duration: TimeInterval(max(1, minutes) * 60),
-                          mode: mode)
+                          mode: mode,
+                          // 快捷键是「立刻开一个 N 分钟的计时」，不是留一张草稿等回车
+                          startImmediately: true)
     }
 
     /// 预热：把首次点击的冷启动开销（SF Symbols / 音频解码）从动画首帧前移。

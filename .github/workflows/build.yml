@@ -12,9 +12,38 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
+    outputs:
+      label: ${{ steps.version.outputs.label }}
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Resolve version
+        # Every build ships a distinct version: the marketing version comes from
+        # the Xcode project, the build number from the workflow run. Tag pushes
+        # (v*) keep their exact tag; main builds become v<version>-build.<n>.
+        id: version
+        run: |
+          VERSION=$(sed -n 's/.*MARKETING_VERSION = \([0-9.]*\);.*/\1/p' AnchorApple.xcodeproj/project.pbxproj | head -1)
+          [ -n "$VERSION" ] || { echo "::error::cannot read MARKETING_VERSION"; exit 1; }
+          BUILD="${GITHUB_RUN_NUMBER}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            LABEL="${GITHUB_REF_NAME#v}"
+            PRE=false
+          else
+            LABEL="${VERSION}-build.${BUILD}"
+            PRE=true
+          fi
+          {
+            echo "version=$VERSION"
+            echo "build=$BUILD"
+            echo "label=$LABEL"
+            echo "prerelease=$PRE"
+          } >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION build=$BUILD label=$LABEL"
 
       - name: Toolchain info
         run: |
@@ -69,6 +98,8 @@ jobs:
             -configuration Release \
             SYMROOT="$PWD/build" \
             MACOSX_DEPLOYMENT_TARGET="$TARGET" \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.build }}" \
             CODE_SIGNING_ALLOWED=NO \
             build 2>&1 | tee build.log | tail -60
 
@@ -79,6 +110,9 @@ jobs:
             echo "::error::AnchorApple.app was not produced"
             exit 1
           fi
+          DMG="Anchor-macOS-${{ steps.version.outputs.label }}.dmg"
+          PLIST="$APP/Contents/Info.plist"
+          echo "bundle version: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST") ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST"))"
           # Ad-hoc sign so the bundle is internally consistent; it is not
           # notarized, so users still need to allow it in Gatekeeper.
           codesign --force --deep --sign - "$APP"
@@ -87,21 +121,21 @@ jobs:
           mkdir -p "$STAGE"
           cp -R "$APP" "$STAGE/"
           ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname "Anchor" -srcfolder "$STAGE" -ov -format UDZO "Anchor-macOS.dmg"
-          ls -lh Anchor-macOS.dmg
+          hdiutil create -volname "Anchor" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+          ls -lh "$DMG"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: AnchorApple-macOS-dmg
-          path: Anchor-macOS.dmg
+          path: Anchor-macOS-*.dmg
           if-no-files-found: error
           retention-days: 90
 
   release:
     name: Publish DMG
-    # Every main build refreshes the "latest" pre-release; v* tags create a
-    # versioned release. Keeps the download link stable for testers.
+    # 每次构建都产出独立版本号与独立 release（不再复用 latest），
+    # 便于按版本号回退与对照。
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -113,11 +147,11 @@ jobs:
           path: packages
           merge-multiple: true
 
-      - name: Create or update release
+      - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Latest build' }}
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-          generate_release_notes: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tag_name: v${{ needs.build.outputs.label }}
+          name: Anchor ${{ needs.build.outputs.label }}
+          prerelease: ${{ needs.build.outputs.prerelease }}
+          generate_release_notes: true
           files: packages/*.dmg

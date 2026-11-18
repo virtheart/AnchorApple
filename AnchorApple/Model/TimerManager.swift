@@ -67,9 +67,10 @@ final class TimerManager: ObservableObject {
 
     /// 免费版按「同时活跃数量」限制（后台可配，默认 3）；未登录一律不允许创建。
     var canCreate: Bool { Entitlements.shared.canCreate(localActive: activeCount) }
-    /// 菜单栏只显示真正在倒计时的下一条；暂停项不算「即将到点」。
+    /// 菜单栏只显示真正在倒计时的下一条；暂停项不算「即将到点」，草稿更不算。
     var nextTimer: TimerReminder? {
-        active.filter { $0.state == .running }.min { $0.fireDate < $1.fireDate }
+        active.filter { $0.state == .running && submitted.contains($0.id) }
+            .min { $0.fireDate < $1.fireDate }
     }
 
     /// 给「与 Apple 提醒事项同步」用的只读快照。同步服务不直接读这里的
@@ -130,7 +131,12 @@ final class TimerManager: ObservableObject {
             now = current
         }
         var changed = false
-        for index in active.indices where active[index].state == .running && active[index].fireDate <= current {
+        // 只有「已提交」的计时才真正在跑。点「+」建出来、还挂在桌面上没回车的草稿
+        // 一旦也算进这里，会表现为「放着一分钟不动，到点自己弹提醒」（实测 bug）。
+        for index in active.indices
+        where submitted.contains(active[index].id)
+            && active[index].state == .running
+            && active[index].fireDate <= current {
             active[index].state = .completed
             active[index].completedAt = current
             let finished = active[index]
@@ -140,9 +146,11 @@ final class TimerManager: ObservableObject {
             if settings.usesBlurScreenNotification {
                 ScreenNotificationPresenter.shared.present(timer: finished) { [weak self] minutes in
                     guard let self else { return }
+                    // 「稍后再提醒」是用户已经确认过的计时，直接开始跑，不要变成草稿
                     _ = self.create(title: finished.title,
                                     duration: TimeInterval(minutes * 60),
-                                    mode: finished.mode)
+                                    mode: finished.mode,
+                                    startImmediately: true)
                 }
             } else {
                 NotificationService.shared.fire(timer: finished, sound: settings.playNotificationSound)
@@ -158,8 +166,10 @@ final class TimerManager: ObservableObject {
         }
     }
 
+    /// - Parameter startImmediately: 建出来就立刻开始计时。
+    ///   全局快捷键、全屏提醒里的「稍后提醒」走 true；点「+」建的是草稿，等回车提交才开始。
     @discardableResult
-    func create(title: String, duration: TimeInterval, mode: TimerMode) -> Bool {
+    func create(title: String, duration: TimeInterval, mode: TimerMode, startImmediately: Bool = false) -> Bool {
         guard AccountService.shared.isSignedIn else {
             lastMessage = L("Sign in to create reminders")
             NotificationCenter.default.post(name: .anchorRequireSignIn, object: nil)
@@ -179,6 +189,7 @@ final class TimerManager: ObservableObject {
         let timer = TimerReminder(title: trimmed,
                                   duration: duration,
                                   mode: mode)
+        if startImmediately { submitted.insert(timer.id) }
         active.append(timer)
         lastMessage = nil
         persist()
@@ -186,7 +197,10 @@ final class TimerManager: ObservableObject {
         // 避免同步阻塞展开动画首帧。
         // 用户第五轮纠错：点「+」创建草稿不发声，声音只出现在拉伸手势里。
         Task { @MainActor in
-            NotificationService.shared.schedule(timer: timer, sound: settings.playNotificationSound)
+            // 草稿不排系统通知：用户可能压根不提交它，排了就等于到点必响。
+            if startImmediately {
+                NotificationService.shared.schedule(timer: timer, sound: settings.playNotificationSound)
+            }
             if settings.hapticFeedback { HapticsService.tick() }
         }
         return true
@@ -213,9 +227,21 @@ final class TimerManager: ObservableObject {
         // 与 create() 保持一致：空标题保持空，展示层回退到模式名
         active[index].title = trimmed
         active[index].mode = mode
+        let firstSubmit = !submitted.contains(id)
+        if firstSubmit {
+            // 提交这一刻才是计时的起点。草稿在桌面上挂了多久都不该被算进去 ——
+            // 否则「建好 1 分钟不动」会直接到点，一提交就是 00:00。
+            active[index].fireDate = Date().addingTimeInterval(active[index].duration)
+            active[index].pausedRemaining = nil
+            active[index].state = .running
+        }
         // 活跃数按「已提交 + 未完成」统计，提交后自然 +1，不需要额外记账
         submitted.insert(id)
         persist()
+        // 系统通知也在这里排：草稿阶段从来没排过，所以不会出现幽灵提醒
+        if firstSubmit {
+            NotificationService.shared.schedule(timer: active[index], sound: settings.playNotificationSound)
+        }
     }
 
     /// 真实交互：点「+」直接创建一个默认 1 分钟定时器（不是弹出创建面板）
@@ -230,8 +256,11 @@ final class TimerManager: ObservableObject {
         let clamped = max(1, min(DMDesign.maxManualMinutes, minutes))
         active[index].duration = TimeInterval(clamped * 60)
         active[index].fireDate = Date().addingTimeInterval(active[index].duration)
-        NotificationService.shared.cancel(id: id)
-        NotificationService.shared.schedule(timer: active[index], sound: settings.playNotificationSound)
+        // 草稿没有排过系统通知，改时长自然也无需重排
+        if submitted.contains(id) {
+            NotificationService.shared.cancel(id: id)
+            NotificationService.shared.schedule(timer: active[index], sound: settings.playNotificationSound)
+        }
         persist()
     }
 
@@ -274,7 +303,16 @@ final class TimerManager: ObservableObject {
     private func reconcileOnLaunch() {
         let current = Date()
         var changed = false
-        for index in active.indices where active[index].state == .running && active[index].fireDate <= current {
+        for index in active.indices {
+            guard active[index].state == .running else { continue }
+            // 未提交的草稿从来没开始计时：只把预览用的 fireDate 顶到「现在 + 时长」，
+            // 既不补记为完成，也不会平白多出一条历史。
+            guard submitted.contains(active[index].id) else {
+                active[index].fireDate = current.addingTimeInterval(active[index].duration)
+                changed = true
+                continue
+            }
+            guard active[index].fireDate <= current else { continue }
             active[index].state = .completed
             active[index].completedAt = active[index].fireDate
             history.insert(active[index], at: 0)

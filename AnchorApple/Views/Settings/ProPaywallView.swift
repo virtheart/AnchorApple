@@ -77,6 +77,13 @@ struct ProPaywallView: View {
         .frame(width: 500, height: 540)
         .task { await loadPlans() }
         .onDisappear { polling?.cancel() }
+        // 不管是本机轮询还是别的设备付款，只要权益变成 PRO 就自动收掉弹窗
+        .onChange(of: entitlements.isPro) { _, pro in
+            guard pro else { return }
+            polling?.cancel()
+            busy = false
+            dismiss()
+        }
     }
 
     private func planCard(_ plan: Plan) -> some View {
