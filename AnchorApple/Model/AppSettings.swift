@@ -239,7 +239,7 @@ enum MembershipPlan: Int, CaseIterable, Identifiable {
 
 enum AppLinks {
     /// 会员与账号系统上线前先用网站承接
-    static let website = URL(string: "https://anchor.virtheart.com")!
+    static let website = URL(string: "https://hostbox.virtheart.com")!
     static let supportEmail = "support@virtheart.com"
 
     static var supportMail: URL {

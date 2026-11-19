@@ -65,9 +65,9 @@ final class AccountService: ObservableObject {
 
     /// 服务器地址固定：开发环境（Debug）用局域网开发机，生产环境（Release）用正式域名。
     #if DEBUG
-    let serverURL = "http://192.168.31.44:3000"
+    let serverURL = "http://192.168.31.110:8000"
     #else
-    let serverURL = "https://anchor.virtheart.com"
+    let serverURL = "https://hostbox.virtheart.com"
     #endif
 
     var baseURL: URL? {
